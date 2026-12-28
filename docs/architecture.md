@@ -1,6 +1,6 @@
 # Architecture
 
-This diagram shows the planned architecture for `llm-gateway`. Only the **Health endpoint** (plus core config and logging) is implemented on Day 1; everything else is **planned**.
+This diagram shows the planned architecture for `llm-gateway`. **Health endpoint (`GET /health`)** and **Groq chat forwarding (`POST /v1/chat/completions`)** are implemented; everything else is **planned**.
 
 ```text
 +--------+      +---------------------------------------------------+      +----------------+
@@ -22,7 +22,8 @@ This diagram shows the planned architecture for `llm-gateway`. Only the **Health
 
 ## Components
 
-- **Health endpoint (`GET /health`) — implemented:** Returns service status, name, version, and environment from typed settings.
+- **Health endpoint (`GET /health`) — implemented (Day 1):** Returns service status, name, version, and environment from typed settings.
+- **Chat completions proxy (`POST /v1/chat/completions` -> Groq) — implemented (Day 2):** Validates OpenAI-compatible payloads, forwards to Groq using a shared async `httpx` client, and maps upstream timeouts/errors safely.
 - **Client App — planned:** Any app or script sending OpenAI-compatible HTTP requests to the gateway.
 - **Auth layer — planned:** Validates gateway API keys and attaches caller identity to each request.
 - **Rate limiter — planned:** Enforces per-key request/token limits to protect quotas and prevent abuse.

@@ -31,3 +31,10 @@ Short records capturing why key technical choices were made.
 - **Decision:** Target Groq, Gemini (free tiers), and local Ollama before considering paid providers.
 - **Why:** Zero upfront cost while still letting us practice multi-provider adapters, rate limits, latency differences, and fallback routing.
 - **Trade-off:** Free tiers have stricter rate limits and occasional availability quirks, and local Ollama performance depends on the developer's hardware.
+
+## ADR-005: Use shared `httpx.AsyncClient` via FastAPI `lifespan` for Groq calls
+
+- **Context:** Day 2 adds `POST /v1/chat/completions` forwarding to Groq's OpenAI-compatible HTTP endpoint (`https://api.groq.com/openai/v1/chat/completions`).
+- **Decision:** Use a thin async `GroqClient` backed by a single `httpx.AsyncClient` created and closed inside FastAPI's `lifespan` context manager (`app.state.http_client`), instead of adding the official OpenAI/Groq SDK or creating a new HTTP client per request.
+- **Why:** Reuses TCP/TLS connections (connection pooling), keeps runtime dependencies minimal, gives explicit timeout and error-code mapping (`503`, `429`, `502`, `504`), and stays trivial to test via `httpx.MockTransport` without mocking SDK internals.
+- **Trade-off:** We maintain our own small Pydantic request/response schemas and HTTP error handling instead of getting SDK helper methods automatically.

@@ -2,7 +2,7 @@
 
 Applications that integrate directly with LLM providers end up tightly coupled to provider-specific SDKs, API formats, rate limits, and failure modes. **llm-gateway** is a FastAPI proxy that sits between client apps and multiple LLM providers (Groq, Gemini, and Ollama), exposing one consistent API while centralizing authentication, rate limiting, logging, caching, routing, and guardrails.
 
-> **Current status:** Day 1 complete — production-style skeleton with `GET /health`, tests, Docker, and CI. No LLM calls, database, or auth yet.
+> **Current status:** Day 2 complete — `GET /health`, OpenAI-compatible `POST /v1/chat/completions` forwarding to Groq, tests (17 passing), Docker, and CI. No database, auth, rate limiting, or cache yet.
 
 ## Planned Features
 
@@ -64,10 +64,11 @@ See [docs/architecture.md](docs/architecture.md) for component status and descri
    pip install -r requirements-dev.txt
    ```
 
-3. Optionally copy environment settings:
+3. Copy environment settings and add your free Groq API key (from https://console.groq.com) to `.env` **only** — never commit or share it:
    ```powershell
    Copy-Item .env.example .env
    ```
+   *(Set `GROQ_API_KEY=...` inside `.env`. `/health` works without it; `/v1/chat/completions` returns `503` until set.)*
 
 4. Start the server:
    ```powershell
@@ -108,8 +109,8 @@ Then probe `http://localhost:8000/health`.
 ## 8-Week Roadmap
 
 - [x] **Week 1:** Project skeleton, config, logging, `/health`, tests, Docker, CI, docs
-- [ ] **Week 2:** `POST /v1/chat/completions` forwarding to Groq + provider abstraction
-- [ ] **Week 3:** Add Gemini and Ollama providers + error handling and timeouts
+- [x] **Week 2 (Day 2):** `POST /v1/chat/completions` forwarding to Groq (`httpx.AsyncClient` + mocked tests)
+- [ ] **Week 3:** Provider abstraction + Gemini and Ollama adapters
 - [ ] **Week 4:** PostgreSQL setup, API-key authentication, and request logging
 - [ ] **Week 5:** Redis-backed rate limiting and basic usage quotas
 - [ ] **Week 6:** Semantic caching for repeated or similar prompts
