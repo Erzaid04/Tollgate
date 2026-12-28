@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     APP_VERSION: str = "0.1.0"
 
+    # Upstream Groq config (keep real keys only in local .env / secrets manager).
+    GROQ_API_KEY: str | None = None
+    GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
+    GROQ_MODEL: str = "openai/gpt-oss-20b"
+    REQUEST_TIMEOUT_SECONDS: float = 30.0
+
 
 @lru_cache
 def get_settings() -> Settings:
