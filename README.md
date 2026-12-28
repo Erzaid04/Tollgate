@@ -2,7 +2,7 @@
 
 Applications that integrate directly with LLM providers end up tightly coupled to provider-specific SDKs, API formats, rate limits, and failure modes. **llm-gateway** is a FastAPI proxy that sits between client apps and multiple LLM providers (Groq, Gemini, and Ollama), exposing one consistent API while centralizing authentication, rate limiting, logging, caching, routing, and guardrails.
 
-> **Current status:** Day 2 complete — `GET /health`, OpenAI-compatible `POST /v1/chat/completions` forwarding to Groq, tests (17 passing), Docker, and CI. No database, auth, rate limiting, or cache yet.
+> **Current status:** Day 3 complete — `GET /health`, `LLMProvider` interface + factory, OpenAI-compatible `POST /v1/chat/completions` supporting **Groq** and **Gemini** (via `X-Provider` or `DEFAULT_PROVIDER`), 24 passing tests, Docker, and CI. No database, auth, rate limiting, or cache yet.
 
 ## Planned Features
 
@@ -64,11 +64,14 @@ See [docs/architecture.md](docs/architecture.md) for component status and descri
    pip install -r requirements-dev.txt
    ```
 
-3. Copy environment settings and add your free Groq API key (from https://console.groq.com) to `.env` **only** — never commit or share it:
+3. Copy environment settings and add your free API keys to `.env` **only** — never commit or share them:
    ```powershell
    Copy-Item .env.example .env
    ```
-   *(Set `GROQ_API_KEY=...` inside `.env`. `/health` works without it; `/v1/chat/completions` returns `503` until set.)*
+   - `GROQ_API_KEY=...` (free key at https://console.groq.com)
+   - `GEMINI_API_KEY=...` (optional, free key at https://aistudio.google.com)
+   - `DEFAULT_PROVIDER=groq` (clients can override per request with header `X-Provider: gemini` or `X-Provider: groq`)
+   - `/health` works without any key; calling a provider without its key returns `503`.
 
 4. Start the server:
    ```powershell
@@ -110,7 +113,8 @@ Then probe `http://localhost:8000/health`.
 
 - [x] **Week 1:** Project skeleton, config, logging, `/health`, tests, Docker, CI, docs
 - [x] **Week 2 (Day 2):** `POST /v1/chat/completions` forwarding to Groq (`httpx.AsyncClient` + mocked tests)
-- [ ] **Week 3:** Provider abstraction + Gemini and Ollama adapters
+- [x] **Week 3 (Day 3):** Provider interface (`LLMProvider`) + Gemini adapter (`X-Provider` selection)
+- [ ] **Week 3 (later):** Add Ollama adapter once installed locally
 - [ ] **Week 4:** PostgreSQL setup, API-key authentication, and request logging
 - [ ] **Week 5:** Redis-backed rate limiting and basic usage quotas
 - [ ] **Week 6:** Semantic caching for repeated or similar prompts

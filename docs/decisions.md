@@ -38,3 +38,10 @@ Short records capturing why key technical choices were made.
 - **Decision:** Use a thin async `GroqClient` backed by a single `httpx.AsyncClient` created and closed inside FastAPI's `lifespan` context manager (`app.state.http_client`), instead of adding the official OpenAI/Groq SDK or creating a new HTTP client per request.
 - **Why:** Reuses TCP/TLS connections (connection pooling), keeps runtime dependencies minimal, gives explicit timeout and error-code mapping (`503`, `429`, `502`, `504`), and stays trivial to test via `httpx.MockTransport` without mocking SDK internals.
 - **Trade-off:** We maintain our own small Pydantic request/response schemas and HTTP error handling instead of getting SDK helper methods automatically.
+
+## ADR-006: Introduce `LLMProvider` Protocol and shared `OpenAICompatibleProvider` base
+
+- **Context:** Day 3 adds Gemini alongside Groq. Both Groq and Google Gemini expose OpenAI-compatible `/chat/completions` endpoints using Bearer API-key authentication.
+- **Decision:** Define a minimal `LLMProvider` `Protocol` in `app/providers/base.py`, extract shared HTTP/auth/error-mapping logic into `OpenAICompatibleProvider`, implement thin `GroqClient` and `GeminiClient` subclasses, and resolve them via `build_provider()` using the optional `X-Provider` header or `DEFAULT_PROVIDER` env setting.
+- **Why:** Eliminates duplicated HTTP and error-handling code, keeps routes decoupled from concrete providers, makes adding future adapters (like Ollama) a few lines, and gives callers explicit provider selection before full Week 7 routing/fallback.
+- **Trade-off:** Explicit `X-Provider` selection requires callers to know provider names today; automatic routing and fallback remain planned for Week 7. Non-OpenAI-compatible providers (if added later) will implement `LLMProvider` directly without inheriting `OpenAICompatibleProvider`.

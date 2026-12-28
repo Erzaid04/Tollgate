@@ -1,6 +1,6 @@
 # Architecture
 
-This diagram shows the planned architecture for `llm-gateway`. **Health endpoint (`GET /health`)** and **Groq chat forwarding (`POST /v1/chat/completions`)** are implemented; everything else is **planned**.
+This diagram shows the planned architecture for `llm-gateway`. **Health endpoint (`GET /health`)**, **provider interface + factory (`groq` / `gemini`)**, and **`POST /v1/chat/completions`** are implemented; everything else is **planned**.
 
 ```text
 +--------+      +---------------------------------------------------+      +----------------+
@@ -23,7 +23,8 @@ This diagram shows the planned architecture for `llm-gateway`. **Health endpoint
 ## Components
 
 - **Health endpoint (`GET /health`) — implemented (Day 1):** Returns service status, name, version, and environment from typed settings.
-- **Chat completions proxy (`POST /v1/chat/completions` -> Groq) — implemented (Day 2):** Validates OpenAI-compatible payloads, forwards to Groq using a shared async `httpx` client, and maps upstream timeouts/errors safely.
+- **Chat completions proxy (`POST /v1/chat/completions` -> Groq / Gemini) — implemented (Day 2–3):** Validates OpenAI-compatible payloads, selects `groq` or `gemini` via `X-Provider` header or `DEFAULT_PROVIDER`, shares an async `httpx` client, and maps upstream timeouts/errors safely.
+- **Provider interface & factory (`app/providers/`) — implemented (Day 3):** Common `LLMProvider` `Protocol`, shared `OpenAICompatibleProvider` base, thin `GroqClient` and `GeminiClient` adapters, and `build_provider()` lookup.
 - **Client App — planned:** Any app or script sending OpenAI-compatible HTTP requests to the gateway.
 - **Auth layer — planned:** Validates gateway API keys and attaches caller identity to each request.
 - **Rate limiter — planned:** Enforces per-key request/token limits to protect quotas and prevent abuse.
