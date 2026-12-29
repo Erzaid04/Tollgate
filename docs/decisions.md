@@ -45,3 +45,17 @@ Short records capturing why key technical choices were made.
 - **Decision:** Define a minimal `LLMProvider` `Protocol` in `app/providers/base.py`, extract shared HTTP/auth/error-mapping logic into `OpenAICompatibleProvider`, implement thin `GroqClient` and `GeminiClient` subclasses, and resolve them via `build_provider()` using the optional `X-Provider` header or `DEFAULT_PROVIDER` env setting.
 - **Why:** Eliminates duplicated HTTP and error-handling code, keeps routes decoupled from concrete providers, makes adding future adapters (like Ollama) a few lines, and gives callers explicit provider selection before full Week 7 routing/fallback.
 - **Trade-off:** Explicit `X-Provider` selection requires callers to know provider names today; automatic routing and fallback remain planned for Week 7. Non-OpenAI-compatible providers (if added later) will implement `LLMProvider` directly without inheriting `OpenAICompatibleProvider`.
+
+## ADR-007: Harden configuration with `SecretStr` and fail-fast validation
+
+- **Context:** During the Week 3 repository audit, upstream API keys were stored as plain `str | None` in `Settings`, `LOG_LEVEL` silently fell back to `INFO` on typos, and `REQUEST_TIMEOUT_SECONDS` allowed zero or negative values.
+- **Decision:** Type `GROQ_API_KEY` and `GEMINI_API_KEY` as `SecretStr | None` (unwrapping only at the provider factory boundary), validate `LOG_LEVEL` against standard Python levels (case-insensitive), enforce `REQUEST_TIMEOUT_SECONDS > 0`, and share an `autouse` settings cache-clear fixture in `tests/conftest.py`.
+- **Why:** Prevents accidental secret leakage via `str(settings)` / `repr(settings)` / tracebacks, catches misconfiguration immediately at startup, and removes repeated cache-cleanup boilerplate across test files.
+- **Trade-off:** Callers reading secret fields from `Settings` must explicitly call `.get_secret_value()`, and typos in `LOG_LEVEL` now crash startup instead of quietly defaulting.
+
+## ADR-008: Add `X-Request-ID` middleware and OpenAI-style error envelope
+
+- **Context:** Logs had no correlation ID to trace a request end-to-end, and FastAPI's default `{"detail": "..."}` error bodies did not match OpenAI's `{"error": {"message", "type", "code"}}` format.
+- **Decision:** Add `RequestIDMiddleware` (`app/middleware/request_id.py`) backed by a `ContextVar` and a logging filter (`req=%(request_id)s`), accepting client-provided IDs only when matching `^[A-Za-z0-9._-]{1,64}$`. Register centralized exception handlers (`app/core/errors.py`) for `HTTPException`, `RequestValidationError`, and unhandled `Exception`.
+- **Why:** Enables tracing every request across logs and responses without passing `request_id` through every function signature, protects against log/header injection, prevents leaking tracebacks on `500` errors, and makes error shapes consistent with OpenAI-compatible SDKs.
+- **Trade-off:** `BaseHTTPMiddleware` adds slight per-request overhead compared to a raw ASGI middleware, which is negligible at this gateway's scale and far easier to read and maintain.
