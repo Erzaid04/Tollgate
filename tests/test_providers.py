@@ -4,7 +4,7 @@ from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.providers.base import ProviderError
-from app.providers.factory import build_provider
+from app.providers.factory import build_provider, parse_model_target
 from app.providers.gemini import GeminiClient
 from app.providers.groq import GroqClient
 from app.schemas.chat import ChatCompletionRequest, ChatMessage
@@ -100,3 +100,44 @@ def test_settings_rejects_invalid_log_level() -> None:
 def test_settings_rejects_non_positive_timeout(timeout: float) -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, REQUEST_TIMEOUT_SECONDS=timeout)
+
+
+@pytest.mark.parametrize(
+    ("raw_model", "default_provider", "expected"),
+    [
+        (None, "groq", ("groq", None)),
+        ("   ", "gemini", ("gemini", None)),
+        ("gemini/gemini-2.5-flash", "groq", ("gemini", "gemini-2.5-flash")),
+        ("GROQ/openai/gpt-oss-20b", "gemini", ("groq", "openai/gpt-oss-20b")),
+        ("openai/gpt-oss-20b", "groq", ("groq", "openai/gpt-oss-20b")),
+        ("gemini-2.5-flash", "gemini", ("gemini", "gemini-2.5-flash")),
+    ],
+)
+def test_parse_model_target_cases(
+    raw_model: str | None,
+    default_provider: str,
+    expected: tuple[str, str | None],
+) -> None:
+    assert parse_model_target(raw_model, default_provider) == expected
+
+
+@pytest.mark.parametrize("raw_model", ["groq/", "gemini/   "])
+def test_parse_model_target_rejects_empty_model_after_prefix(raw_model: str) -> None:
+    with pytest.raises(ProviderError) as exc_info:
+        parse_model_target(raw_model, "groq")
+
+    assert exc_info.value.status_code == 400
+    assert "cannot be empty" in exc_info.value.detail
+
+
+@pytest.mark.anyio
+async def test_build_provider_caps_unknown_provider_name_in_error() -> None:
+    settings = Settings(_env_file=None)
+    long_name = "x" * 100
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(ProviderError) as exc_info:
+            build_provider(long_name, client, settings)
+
+    assert exc_info.value.status_code == 400
+    assert "x" * 40 in exc_info.value.detail
+    assert "x" * 41 not in exc_info.value.detail

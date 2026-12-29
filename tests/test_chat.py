@@ -4,9 +4,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.chat import get_llm_provider
+from app.api.chat import get_http_client
 from app.main import create_app
-from app.providers.groq import GroqClient
 
 FAKE_CHAT_RESPONSE = {
     "id": "chatcmpl-test-123",
@@ -24,29 +23,19 @@ FAKE_CHAT_RESPONSE = {
 }
 
 
-def _make_client_with_handler(
-    handler,
-    *,
-    api_key: str | None = "fake-test-key",
-    default_model: str = "openai/gpt-oss-20b",
-) -> TestClient:
+def _make_app_with_handler(handler):
     app = create_app()
     mock_http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-
-    def override_provider() -> GroqClient:
-        return GroqClient(
-            http_client=mock_http,
-            api_key=api_key,
-            base_url="https://api.groq.com/openai/v1",
-            default_model=default_model,
-            timeout_seconds=5.0,
-        )
-
-    app.dependency_overrides[get_llm_provider] = override_provider
-    return TestClient(app)
+    app.dependency_overrides[get_http_client] = lambda: mock_http
+    return app
 
 
-def test_chat_completion_happy_path_uses_default_model() -> None:
+def test_chat_completion_happy_path_uses_default_provider_and_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-20b")
     captured: dict[str, object] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -55,45 +44,86 @@ def test_chat_completion_happy_path_uses_default_model() -> None:
         captured["body"] = json.loads(request.content.decode("utf-8"))
         return httpx.Response(200, json=FAKE_CHAT_RESPONSE)
 
-    client = _make_client_with_handler(handler)
-    response = client.post(
-        "/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "Hi"}]},
-    )
+    with TestClient(_make_app_with_handler(handler)) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        )
 
     assert response.status_code == 200
     assert response.json() == FAKE_CHAT_RESPONSE
     assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
-    assert captured["auth"] == "Bearer fake-test-key"
+    assert captured["auth"] == "Bearer fake-groq-key"
     assert captured["body"] == {
         "model": "openai/gpt-oss-20b",
         "messages": [{"role": "user", "content": "Hi"}],
     }
 
 
-def test_chat_completion_forwards_optional_fields() -> None:
-    captured_body: dict[str, object] = {}
+def test_chat_completion_routes_gemini_prefix_and_strips_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
+    captured: dict[str, object] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        captured_body.update(json.loads(request.content.decode("utf-8")))
-        return httpx.Response(200, json=FAKE_CHAT_RESPONSE)
+        captured["url"] = str(request.url)
+        captured["auth"] = request.headers.get("Authorization")
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(
+            200, json={**FAKE_CHAT_RESPONSE, "model": "gemini-2.5-flash"}
+        )
 
-    client = _make_client_with_handler(handler)
-    response = client.post(
-        "/v1/chat/completions",
-        json={
-            "model": "openai/gpt-oss-120b",
-            "messages": [
-                {"role": "system", "content": "Be brief."},
-                {"role": "user", "content": "Say hi."},
-            ],
-            "temperature": 0.4,
-            "max_tokens": 64,
-        },
-    )
+    with TestClient(_make_app_with_handler(handler)) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "gemini/gemini-2.5-flash",
+                "messages": [{"role": "user", "content": "Hi Gemini"}],
+            },
+        )
 
     assert response.status_code == 200
-    assert captured_body == {
+    assert captured["url"] == (
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    )
+    assert captured["auth"] == "Bearer fake-gemini-key"
+    assert captured["body"] == {
+        "model": "gemini-2.5-flash",
+        "messages": [{"role": "user", "content": "Hi Gemini"}],
+    }
+
+
+def test_chat_completion_strips_only_first_slash_for_groq_prefixed_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_PROVIDER", "gemini")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(200, json=FAKE_CHAT_RESPONSE)
+
+    with TestClient(_make_app_with_handler(handler)) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "groq/openai/gpt-oss-120b",
+                "messages": [
+                    {"role": "system", "content": "Be brief."},
+                    {"role": "user", "content": "Say hi."},
+                ],
+                "temperature": 0.4,
+                "max_tokens": 64,
+            },
+        )
+
+    assert response.status_code == 200
+    assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert captured["body"] == {
         "model": "openai/gpt-oss-120b",
         "messages": [
             {"role": "system", "content": "Be brief."},
@@ -104,21 +134,84 @@ def test_chat_completion_forwards_optional_fields() -> None:
     }
 
 
-@pytest.mark.parametrize("api_key", [None, "", "   "])
-def test_chat_completion_missing_api_key_returns_503(api_key: str | None) -> None:
+def test_chat_completion_bare_slashed_model_uses_default_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+    captured_body: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_body.update(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json=FAKE_CHAT_RESPONSE)
+
+    with TestClient(_make_app_with_handler(handler)) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "openai/gpt-oss-20b",
+                "messages": [{"role": "user", "content": "Hi"}],
+            },
+        )
+
+    assert response.status_code == 200
+    assert captured_body["model"] == "openai/gpt-oss-20b"
+
+
+def test_chat_completion_empty_model_after_provider_prefix_returns_400() -> None:
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "groq/",
+                "messages": [{"role": "user", "content": "Hi"}],
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["type"] == "invalid_request_error"
+    assert "cannot be empty" in response.json()["error"]["message"]
+
+
+@pytest.mark.parametrize("api_key", ["", "   "])
+def test_chat_completion_missing_api_key_returns_503(
+    monkeypatch: pytest.MonkeyPatch, api_key: str
+) -> None:
+    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", api_key)
+
     def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError("Upstream should not be called without an API key")
 
-    client = _make_client_with_handler(handler, api_key=api_key)
-    response = client.post(
-        "/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "Hi"}]},
-    )
+    with TestClient(_make_app_with_handler(handler)) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        )
 
     assert response.status_code == 503
     assert response.json()["error"]["type"] == "service_unavailable"
     assert response.json()["error"]["code"] == "service_unavailable"
     assert "GROQ_API_KEY" in response.json()["error"]["message"]
+
+
+def test_chat_completion_missing_gemini_key_returns_503(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "gemini/gemini-2.5-flash",
+                "messages": [{"role": "user", "content": "Hi"}],
+            },
+        )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["type"] == "service_unavailable"
+    assert "GEMINI_API_KEY" in response.json()["error"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -133,158 +226,116 @@ def test_chat_completion_invalid_payload_returns_422(payload: dict) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError("Upstream should not be called for invalid payloads")
 
-    client = _make_client_with_handler(handler)
-    response = client.post("/v1/chat/completions", json=payload)
+    with TestClient(_make_app_with_handler(handler)) as client:
+        response = client.post("/v1/chat/completions", json=payload)
 
     assert response.status_code == 422
 
 
-def test_chat_completion_timeout_returns_504() -> None:
+def test_chat_completion_timeout_returns_504(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("Timed out", request=request)
 
-    client = _make_client_with_handler(handler)
-    response = client.post(
-        "/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "Hi"}]},
-    )
+    with TestClient(_make_app_with_handler(handler)) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        )
 
     assert response.status_code == 504
+    assert response.json()["error"]["type"] == "timeout_error"
 
 
-def test_chat_completion_network_error_returns_502() -> None:
+def test_chat_completion_network_error_returns_502(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("Connection refused", request=request)
 
-    client = _make_client_with_handler(handler)
-    response = client.post(
-        "/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "Hi"}]},
-    )
+    with TestClient(_make_app_with_handler(handler)) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        )
 
     assert response.status_code == 502
+    assert response.json()["error"]["type"] == "upstream_error"
 
 
-def test_chat_completion_rate_limit_returns_429() -> None:
+def test_chat_completion_rate_limit_returns_429(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(429, json={"error": {"message": "Rate limit hit"}})
 
-    client = _make_client_with_handler(handler)
-    response = client.post(
-        "/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "Hi"}]},
-    )
+    with TestClient(_make_app_with_handler(handler)) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        )
 
     assert response.status_code == 429
+    assert response.json()["error"]["type"] == "rate_limit_error"
 
 
-def test_chat_completion_upstream_500_returns_502_without_leaking_key() -> None:
+def test_chat_completion_upstream_500_returns_502_without_leaking_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     secret = "gsk_super_secret_fake_key"
+    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", secret)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, text=f"Internal error echoing {secret}")
 
-    client = _make_client_with_handler(handler, api_key=secret)
-    response = client.post(
-        "/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "Hi"}]},
-    )
+    with TestClient(_make_app_with_handler(handler)) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        )
 
     assert response.status_code == 502
     assert secret not in response.text
 
 
-def test_chat_completion_invalid_upstream_response_returns_502() -> None:
+def test_chat_completion_invalid_upstream_response_returns_502(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
+
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"unexpected": "shape"})
 
-    client = _make_client_with_handler(handler)
-    response = client.post(
-        "/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "Hi"}]},
-    )
+    with TestClient(_make_app_with_handler(handler)) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        )
 
     assert response.status_code == 502
 
 
-def test_chat_completion_reads_real_lifespan_and_returns_503_when_unset(
+def test_chat_completion_invalid_default_provider_returns_400(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Override env vars directly so an existing local .env does not leak into tests.
-    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
-    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("DEFAULT_PROVIDER", "unknown-llm")
+
     with TestClient(create_app()) as client:
         response = client.post(
             "/v1/chat/completions",
             json={"messages": [{"role": "user", "content": "Hi"}]},
         )
-        assert response.status_code == 503
-        assert response.json()["error"]["type"] == "service_unavailable"
-        assert "GROQ_API_KEY" in response.json()["error"]["message"]
 
-
-def test_chat_completion_routes_to_gemini_via_header(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, object] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        captured["url"] = str(request.url)
-        captured["auth"] = request.headers.get("Authorization")
-        captured["body"] = json.loads(request.content.decode("utf-8"))
-        return httpx.Response(200, json={**FAKE_CHAT_RESPONSE, "model": "gemini-flash"})
-
-    real_async_client = httpx.AsyncClient
-
-    def make_mock_async_client() -> httpx.AsyncClient:
-        return real_async_client(transport=httpx.MockTransport(handler))
-
-    monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
-    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
-    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
-    monkeypatch.setattr("app.main.httpx.AsyncClient", make_mock_async_client)
-    with TestClient(create_app()) as client:
-        response = client.post(
-            "/v1/chat/completions",
-            headers={"X-Provider": " GeMiNi "},
-            json={"messages": [{"role": "user", "content": "Hi Gemini"}]},
-        )
-        assert response.status_code == 200
-        assert captured["url"] == (
-            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-        )
-        assert captured["auth"] == "Bearer fake-gemini-key"
-        assert captured["body"] == {
-            "model": "gemini-2.5-flash",
-            "messages": [{"role": "user", "content": "Hi Gemini"}],
-        }
-
-
-def test_chat_completion_blank_provider_header_uses_default(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("DEFAULT_PROVIDER", "gemini")
-    monkeypatch.setenv("GEMINI_API_KEY", "")
-    with TestClient(create_app()) as client:
-        response = client.post(
-            "/v1/chat/completions",
-            headers={"X-Provider": "   "},
-            json={"messages": [{"role": "user", "content": "Hi"}]},
-        )
-        assert response.status_code == 503
-        assert response.json()["error"]["type"] == "service_unavailable"
-        assert "GEMINI_API_KEY" in response.json()["error"]["message"]
-
-
-def test_chat_completion_unsupported_provider_header_returns_400() -> None:
-    with TestClient(create_app()) as client:
-        response = client.post(
-            "/v1/chat/completions",
-            headers={"X-Provider": "unknown-llm"},
-            json={"messages": [{"role": "user", "content": "Hi"}]},
-        )
-        assert response.status_code == 400
-        assert response.json()["error"]["type"] == "invalid_request_error"
-        assert (
-            "Unsupported provider 'unknown-llm'" in response.json()["error"]["message"]
-        )
+    assert response.status_code == 400
+    assert response.json()["error"]["type"] == "invalid_request_error"
+    assert "Unsupported provider 'unknown-llm'" in response.json()["error"]["message"]
