@@ -12,6 +12,7 @@
 - Replaced `X-Provider` header with safe `provider/model` prefix parsing (`parse_model_target()` in `app/providers/factory.py`, splitting only on the first `/` so `openai/gpt-oss-20b` keeps working) and capped unknown provider names in `400` errors to 40 chars.
 - Added `GET /v1/models` (`app/api/models.py`, `app/schemas/models.py`, `tests/test_models.py`), updated `tests/test_chat.py` and `tests/test_providers.py`, logged **ADR-009**, and updated `docs/beginner-guide.md`, `docs/architecture.md`, `docs/roadmap.md`, `README.md`, and `.env.example`.
 - Extracted `app/services/chat_service.py` (`ChatService`) so `app/api/chat.py` is a thin HTTP handler (~33 lines), added `tests/test_chat_service.py` (testing service directly without FastAPI), and updated `docs/beginner-guide.md`, `docs/architecture.md`, and `docs/roadmap.md`.
+- Added SSE streaming (`stream: true`) via `httpx` `send(stream=True)` with pre-header status/key validation and `finally: await response.aclose()` cleanup, added `tests/test_streaming.py`, logged **ADR-010**, and updated `docs/beginner-guide.md`, `docs/architecture.md`, `docs/roadmap.md`, and `README.md`. **Week 3 is 100% complete!**
 
 ## What I learned
 - `SecretStr` ensures accidental `print(settings)`, logging, or tracebacks mask API keys as `**********` while still letting the provider factory call `.get_secret_value()` at the exact place the key is needed.
@@ -26,4 +27,4 @@
 - _Add your own question here._
 
 ## Tomorrow's task
-- Week 3 optional: SSE streaming on `POST /v1/chat/completions`, **or** jump straight to **Week 4: Docker Compose (Postgres + Redis), SQLAlchemy + Alembic, hashed `api_keys`, and `request_logs`**.
+- **Week 4:** Add `docker-compose.yml` (gateway, PostgreSQL, Redis with health checks), SQLAlchemy 2.x + Alembic, hashed `api_keys`, and `request_logs`.

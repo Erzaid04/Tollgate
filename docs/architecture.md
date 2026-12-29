@@ -23,7 +23,7 @@ This document is the **single source of truth** for component status in `llm-gat
 ## Components
 
 - **Health endpoint (`GET /health`) — implemented (Day 1):** Returns service status, name, version, and environment from typed settings.
-- **Chat completions proxy (`POST /v1/chat/completions`) — implemented (Day 2–4):** Validates OpenAI-compatible payloads, parses `provider/model` prefixes safely (falling back to `DEFAULT_PROVIDER`), strips the prefix, and forwards to Groq or Gemini using a shared async `httpx` client.
+- **Chat completions proxy (`POST /v1/chat/completions`) — implemented (Day 2–4):** Validates OpenAI-compatible payloads, parses `provider/model` prefixes safely (falling back to `DEFAULT_PROVIDER`), strips the prefix, supports both JSON and SSE streaming (`stream: true`), and forwards to Groq or Gemini using a shared async `httpx` client.
 - **Models endpoint (`GET /v1/models`) — implemented (Week 3):** Lists configured models in OpenAI's `{"object": "list", "data": [...]}` format using `provider/model` IDs.
 - **Provider interface & factory (`app/providers/`) — implemented (Day 3–4):** Common `LLMProvider` `Protocol`, shared `OpenAICompatibleProvider` base, thin `GroqClient` and `GeminiClient` adapters, `parse_model_target()`, and `build_provider()` lookup.
 - **Groq & Gemini adapters — implemented (Day 2–3):** Live-verified OpenAI-compatible upstream inference adapters (`openai/gpt-oss-20b` on Groq, `gemini-2.5-flash` on Gemini).

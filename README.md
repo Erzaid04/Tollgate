@@ -2,7 +2,7 @@
 
 Applications that integrate directly with LLM providers end up tightly coupled to provider-specific SDKs, API formats, rate limits, and failure modes. **llm-gateway** is a FastAPI proxy that sits between client apps and multiple LLM providers (Groq, Gemini, and optional Ollama), exposing one OpenAI-compatible API while centralizing authentication, rate limiting, cost tracking, logging, caching, routing, and guardrails.
 
-> **Current status:** Week 3 in progress — `GET /health`, `GET /v1/models`, `POST /v1/chat/completions` for **Groq** and **Gemini** via `provider/model` prefix (or `DEFAULT_PROVIDER`), `SecretStr` config, `X-Request-ID` middleware, OpenAI error envelope, mocked Pytest suite, Docker, and CI. No database, auth, rate limiting, cost tracking, or cache yet.
+> **Current status:** Week 3 complete — `GET /health`, `GET /v1/models`, `POST /v1/chat/completions` (JSON + SSE `stream: true`) for **Groq** and **Gemini** via `provider/model` prefix (or `DEFAULT_PROVIDER`), `ChatService`, `SecretStr` config, `X-Request-ID` middleware, OpenAI error envelope, mocked Pytest suite, Docker, and CI. No database, auth, rate limiting, cost tracking, or cache yet.
 
 ## Scope Summary
 

@@ -24,13 +24,13 @@ Instead of your app talking directly to Groq or Gemini with different keys and f
 | `app/core/errors.py` | Converts every error (`400`, `422`, `429`, `502`, `503`, `504`, `500`) into OpenAI's standard JSON shape: `{"error": {"message", "type", "code"}}`. | Clients get one predictable error format, and `500` crashes never leak Python tracebacks or secrets. |
 | `app/middleware/request_id.py` | Runs on **every** request first: creates a tracking ID (or keeps a safe client `X-Request-ID`), saves it in `ContextVar` + `request.state`, and echoes it in the response header. | Lets you grep one ID in logs to follow a single request from start to finish. |
 | `app/schemas/health.py` | Defines the exact JSON shape returned by `GET /health` (`HealthResponse`). | Guarantees `/health` always returns the right fields and documents it in `/docs`. |
-| `app/schemas/chat.py` | Defines the exact JSON shape for chat requests (`ChatCompletionRequest`) and responses (`ChatCompletionResponse`). | Automatically rejects bad inputs (like empty `messages: []`) with `422` before wasting time calling Groq/Gemini. |
+| `app/schemas/chat.py` | Defines the exact JSON shape for chat requests (`ChatCompletionRequest`, including `stream: bool = False`) and responses (`ChatCompletionResponse`). | Automatically rejects bad inputs (like empty `messages: []`) with `422` before wasting time calling Groq/Gemini. |
 | `app/schemas/models.py` | Defines the JSON shape returned by `GET /v1/models` (`ModelInfo`, `ModelListResponse`). | Guarantees `/v1/models` matches OpenAI's standard `{"object": "list", "data": [...]}` format. |
 | `app/api/health.py` | Handles `GET /health` and returns status, name, version, and environment from `Settings`. | Lets you and Docker check if the server is alive. |
 | `app/api/models.py` | Handles `GET /v1/models` and lists `groq/<model>` and `gemini/<model>` from `Settings`. | Lets clients discover the exact `provider/model` names the gateway accepts. |
-| `app/api/chat.py` | Thin HTTP handler for `POST /v1/chat/completions`: hands the request to `ChatService` and turns `ProviderError` into an HTTP error. | Keeps web/HTTP details separate from business logic. |
-| `app/services/chat_service.py` | Orchestrates a chat call (`ChatService`): parses `provider/model`, picks the provider, strips the prefix, times the request, and logs metadata safely. | Ready for Weeks 4–7 (auth, rate limits, guardrails, cache, routing) without turning `app/api/chat.py` into one giant function. |
-| `app/providers/base.py` | Defines: (1) `ProviderError` (clean error class), (2) `LLMProvider` (the common "contract"), and (3) `OpenAICompatibleProvider` (shared HTTP/auth/timeout/error code). | Avoids copy-pasting the same 60 lines of HTTP code for every provider. |
+| `app/api/chat.py` | Thin HTTP handler for `POST /v1/chat/completions`: hands requests to `ChatService`, returns JSON or `StreamingResponse` (`text/event-stream` when `stream: true`), and turns `ProviderError` into an HTTP error. | Keeps web/HTTP details separate from business logic. |
+| `app/services/chat_service.py` | Orchestrates chat calls (`ChatService`): parses `provider/model`, picks the provider, strips the prefix, handles both JSON and SSE streaming, times requests, and logs metadata safely. | Ready for Weeks 4–7 (auth, rate limits, guardrails, cache, routing) without turning `app/api/chat.py` into one giant function. |
+| `app/providers/base.py` | Defines: (1) `ProviderError`, (2) `LLMProvider` (the common "contract"), and (3) `OpenAICompatibleProvider` (shared payload/auth/status helpers for both JSON and SSE streaming). | Avoids copy-pasting the same HTTP code for every provider and keeps error checks *before* streaming starts. |
 | `app/providers/groq.py` | `GroqClient` — 4 lines inheriting from `OpenAICompatibleProvider` with `name = "groq"` and `api_key_env_name = "GROQ_API_KEY"`. | Labels Groq clearly in logs and error messages. |
 | `app/providers/gemini.py` | `GeminiClient` — 4 lines inheriting from `OpenAICompatibleProvider` with `name = "gemini"` and `api_key_env_name = "GEMINI_API_KEY"`. | Same for Gemini. |
 | `app/providers/factory.py` | Contains `parse_model_target()` (splits only on the **first** `/` so `openai/gpt-oss-20b` still works!) and `build_provider()` (unwraps `SecretStr` and returns the right client or `400`). | Keeps `app/api/chat.py` clean — it doesn't need `if/else` provider wiring inside the route. |
@@ -44,6 +44,7 @@ Instead of your app talking directly to Groq or Gemini with different keys and f
 | `tests/test_chat.py` | Checks `/v1/chat/completions` with fake/mocked replies (happy path, `gemini/` prefix stripping, `groq/openai/...` first-slash rule, bare model fallback, `groq/` empty-model `400`, bad input `422`, missing key `503`, timeout `504`, rate limit `429`, upstream `500` no key leak). |
 | `tests/test_chat_service.py` | Tests `ChatService` directly without FastAPI/`TestClient` (prefix stripping, missing-key `ProviderError`). |
 | `tests/test_models.py` | Checks `GET /v1/models` returns OpenAI's list format with `groq/...` and `gemini/...` IDs. |
+| `tests/test_streaming.py` | Checks SSE streaming (`stream: true`), `text/event-stream` headers, pre-stream JSON errors (`503`/`429`/`502`/`504`), and stream `aclose()` cleanup. |
 | `tests/test_providers.py` | Checks `parse_model_target()`, `build_provider()`, capped error message length, `SecretStr` masking, `LOG_LEVEL` validation, and `timeout > 0`. |
 | `tests/test_middleware_and_errors.py` | Checks `X-Request-ID` generation/validation, `422` OpenAI error format, and safe `500` response (still includes `X-Request-ID`!). |
 
@@ -188,6 +189,7 @@ flowchart TD
 - **`SecretStr`:** A Pydantic wrapper that hides a password/key as `**********` if printed or logged, until code explicitly asks for `.get_secret_value()`.
 - **`ContextVar`:** Like a sticky note attached to the current request only (safe even when 100 requests run at the same time asynchronously).
 - **`MockTransport`:** A fake internet for `httpx` inside Pytest — lets us run our *real* `GroqClient`/`GeminiClient` code without calling real Groq/Gemini or spending quota.
+- **SSE (Server-Sent Events):** Sending an AI reply piece-by-piece (`data: {...}\n\n`, ending with `data: [DONE]\n\n`) over one open HTTP connection so users see words appear right away instead of waiting for the full answer.
 
 ---
 

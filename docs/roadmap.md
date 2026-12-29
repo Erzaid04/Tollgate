@@ -20,7 +20,7 @@ This file is the **single source of truth** for milestones, dependencies, cut or
 - [x] `provider/model` prefix parsing (splitting only on the first `/` and checking `SUPPORTED_PROVIDERS` so `openai/gpt-oss-20b` isn't misread), superseding `X-Provider` with ADR-009
 - [x] `GET /v1/models` listing configured models
 - [x] Extract `app/services/chat_service.py` so `app/api/` routes stay thin
-- [ ] Streaming (SSE) on `POST /v1/chat/completions` *(cut first after Ollama if behind)*
+- [x] Streaming (SSE) on `POST /v1/chat/completions`
 
 ### Week 4 — PostgreSQL, API-Key Auth & Request Logging (6h)
 *Depends on: Week 3*
