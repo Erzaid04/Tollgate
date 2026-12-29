@@ -1,7 +1,9 @@
 import logging
 import sys
 
-LOG_FORMAT = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+from app.middleware.request_id import RequestIDFilter
+
+LOG_FORMAT = "%(asctime)s | %(levelname)s | %(name)s | req=%(request_id)s | %(message)s"
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
@@ -15,5 +17,6 @@ def configure_logging(level: str = "INFO") -> None:
         return
 
     handler = logging.StreamHandler(sys.stdout)
+    handler.addFilter(RequestIDFilter())
     handler.setFormatter(logging.Formatter(fmt=LOG_FORMAT, datefmt=DATE_FORMAT))
     root_logger.addHandler(handler)
