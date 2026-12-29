@@ -2,7 +2,7 @@
 
 Applications that integrate directly with LLM providers end up tightly coupled to provider-specific SDKs, API formats, rate limits, and failure modes. **llm-gateway** is a FastAPI proxy that sits between client apps and multiple LLM providers (Groq, Gemini, and optional Ollama), exposing one OpenAI-compatible API while centralizing authentication, rate limiting, cost tracking, logging, caching, routing, and guardrails.
 
-> **Current status:** Day 3 complete — `GET /health`, `LLMProvider` interface + factory, live-verified `POST /v1/chat/completions` for **Groq** and **Gemini** (currently via `X-Provider` header or `DEFAULT_PROVIDER`; moving to `provider/model` prefix in Week 3), 24 mocked tests passing, Docker, and CI. No database, auth, rate limiting, cost tracking, or cache yet.
+> **Current status:** Week 3 in progress — `GET /health`, `GET /v1/models`, `POST /v1/chat/completions` for **Groq** and **Gemini** via `provider/model` prefix (or `DEFAULT_PROVIDER`), `SecretStr` config, `X-Request-ID` middleware, OpenAI error envelope, mocked Pytest suite, Docker, and CI. No database, auth, rate limiting, cost tracking, or cache yet.
 
 ## Scope Summary
 
@@ -66,7 +66,7 @@ Kubernetes, MCP, RAGAS, OpenTelemetry + Grafana stack, user-level permission sys
    ```
    - `GROQ_API_KEY=...` (free key at https://console.groq.com)
    - `GEMINI_API_KEY=...` (optional, free key at https://aistudio.google.com)
-   - `DEFAULT_PROVIDER=groq` (currently overridable via `X-Provider: gemini` header; switching to `provider/model` in Week 3)
+   - `DEFAULT_PROVIDER=groq` (choose per request with `"model": "gemini/gemini-2.5-flash"` or `"model": "groq/openai/gpt-oss-20b"`; bare `"openai/gpt-oss-20b"` uses `DEFAULT_PROVIDER`)
    - `/health` works without any key; calling a provider without its key returns `503`.
 
 4. Start the server:

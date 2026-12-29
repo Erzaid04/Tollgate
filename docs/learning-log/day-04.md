@@ -9,6 +9,8 @@
 - Added `X-Request-ID` middleware (`app/middleware/request_id.py`) with `ContextVar` + `RequestIDFilter` in `app/core/logging.py`, validating client IDs safely (`^[A-Za-z0-9._-]{1,64}$`).
 - Added standardized OpenAI error envelope (`app/core/errors.py`) for `HTTPException`, `RequestValidationError` (`422`), and unhandled `Exception` (`500` safe generic message).
 - Added `tests/test_middleware_and_errors.py`, updated `tests/test_chat.py` assertions to the new `error` envelope, and logged **ADR-008** in `docs/decisions.md`.
+- Replaced `X-Provider` header with safe `provider/model` prefix parsing (`parse_model_target()` in `app/providers/factory.py`, splitting only on the first `/` so `openai/gpt-oss-20b` keeps working) and capped unknown provider names in `400` errors to 40 chars.
+- Added `GET /v1/models` (`app/api/models.py`, `app/schemas/models.py`, `tests/test_models.py`), updated `tests/test_chat.py` and `tests/test_providers.py`, logged **ADR-009**, and updated `docs/beginner-guide.md`, `docs/architecture.md`, `docs/roadmap.md`, `README.md`, and `.env.example`.
 
 ## What I learned
 - `SecretStr` ensures accidental `print(settings)`, logging, or tracebacks mask API keys as `**********` while still letting the provider factory call `.get_secret_value()` at the exact place the key is needed.
@@ -23,4 +25,4 @@
 - _Add your own question here._
 
 ## Tomorrow's task
-- Week 3, Feature 3: safe `provider/model` prefix parsing (superseding `X-Provider`, ADR-009) and `GET /v1/models`.
+- Week 3, Feature 4: extract `app/services/chat_service.py` so `app/api/chat.py` stays thin (and optionally SSE streaming if keeping pace).

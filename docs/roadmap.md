@@ -17,8 +17,8 @@ This file is the **single source of truth** for milestones, dependencies, cut or
 - [x] `SecretStr` for API keys, `gt=0` timeout + `LOG_LEVEL` validation, shared `tests/conftest.py`
 - [x] `X-Request-ID` middleware
 - [x] Standardized OpenAI error envelope (`{"error": {"message", "type", "code"}}`)
-- [ ] `provider/model` prefix parsing (splitting only on the first `/` and checking `SUPPORTED_PROVIDERS` so `openai/gpt-oss-20b` isn't misread), superseding `X-Provider` with ADR-009
-- [ ] `GET /v1/models` listing configured models
+- [x] `provider/model` prefix parsing (splitting only on the first `/` and checking `SUPPORTED_PROVIDERS` so `openai/gpt-oss-20b` isn't misread), superseding `X-Provider` with ADR-009
+- [x] `GET /v1/models` listing configured models
 - [ ] Extract `app/services/chat_service.py` so `app/api/` routes stay thin
 - [ ] Streaming (SSE) on `POST /v1/chat/completions` *(cut first after Ollama if behind)*
 
