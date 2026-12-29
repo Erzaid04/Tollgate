@@ -21,4 +21,4 @@
 - **Why use both Groq and Gemini API keys?** For fallback when one hits `429` or goes down, speed-vs-token trade-offs (Groq: `735ms` / `117` tokens vs Gemini: `1931ms` / `12` tokens in today's test), avoiding vendor lock-in when models retire, and picking the best model per task.
 
 ## Tomorrow's task
-- Day 4: optionally add a free `GEMINI_API_KEY` to `.env` to test Gemini live, then start PostgreSQL setup with `api_keys` and `request_logs` tables.
+- Week 3 polish: align docs (`docs/roadmap.md`), add `SecretStr` + `X-Request-ID` + `conftest.py`, OpenAI error envelope, safe `provider/model` prefix parsing (superseding `X-Provider`), and `GET /v1/models`. *(Gemini and Groq were both verified live with `200 OK` on Day 3.)*

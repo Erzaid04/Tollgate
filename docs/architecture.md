@@ -1,12 +1,12 @@
 # Architecture
 
-This diagram shows the planned architecture for `llm-gateway`. **Health endpoint (`GET /health`)**, **provider interface + factory (`groq` / `gemini`)**, and **`POST /v1/chat/completions`** are implemented; everything else is **planned**.
+This document is the **single source of truth** for component status in `llm-gateway`. See [roadmap.md](roadmap.md) for the 8-week schedule and [system-flow.md](system-flow.md) for detailed runtime/database flows and interview Q&A.
 
 ```text
 +--------+      +---------------------------------------------------+      +----------------+
 | Client | ---> |                 llm-gateway (FastAPI)             | ---> | LLM Providers  |
 |  App   |      |  [GET /health]                                    |      | Groq / Gemini  |
-+--------+      |  [auth] -> [rate limit] -> [guardrails]           |      | / Ollama       |
++--------+      |  [auth] -> [rate limit] -> [guardrails]           |      | / Ollama (opt) |
                 |            -> [semantic cache] -> [model router]  |      +----------------+
                 +-----------------------+---------------------------+
                                         |
@@ -15,23 +15,28 @@ This diagram shows the planned architecture for `llm-gateway`. **Health endpoint
                               v                   v
                         +------------+      +-----------+
                         | PostgreSQL |      |   Redis   |
-                        | (logs/keys)|      | (limits / |
-                        +------------+      |   cache)  |
-                                            +-----------+
+                        | (keys/logs/|      | (limits / |
+                        |   usage)   |      |   cache)  |
+                        +------------+      +-----------+
 ```
 
 ## Components
 
 - **Health endpoint (`GET /health`) — implemented (Day 1):** Returns service status, name, version, and environment from typed settings.
-- **Chat completions proxy (`POST /v1/chat/completions` -> Groq / Gemini) — implemented (Day 2–3):** Validates OpenAI-compatible payloads, selects `groq` or `gemini` via `X-Provider` header or `DEFAULT_PROVIDER`, shares an async `httpx` client, and maps upstream timeouts/errors safely.
+- **Chat completions proxy (`POST /v1/chat/completions`) — implemented (Day 2–3, evolving in Wk 3):** Validates OpenAI-compatible payloads and forwards to Groq or Gemini using a shared async `httpx` client. *(Currently selects via `X-Provider` header; moving to `provider/model` prefix, OpenAI error envelope, `GET /v1/models`, and SSE streaming in Week 3.)*
 - **Provider interface & factory (`app/providers/`) — implemented (Day 3):** Common `LLMProvider` `Protocol`, shared `OpenAICompatibleProvider` base, thin `GroqClient` and `GeminiClient` adapters, and `build_provider()` lookup.
-- **Client App — planned:** Any app or script sending OpenAI-compatible HTTP requests to the gateway.
-- **Auth layer — planned:** Validates gateway API keys and attaches caller identity to each request.
-- **Rate limiter — planned:** Enforces per-key request/token limits to protect quotas and prevent abuse.
-- **Guardrails — planned:** Checks prompts and responses against safety and policy rules before returning output.
-- **Semantic cache — planned:** Reuses responses for identical or semantically similar prompts to cut latency and cost.
-- **Model router — planned:** Selects the target provider/model and handles fallbacks when a provider fails or rate-limits.
-- **Request logger — planned:** Records request metadata, latency, status, and token usage for debugging and analytics.
-- **LLM Providers (Groq / Gemini / Ollama) — planned:** External and local upstream inference backends behind a common adapter interface.
-- **PostgreSQL — planned:** Stores gateway API keys and structured request logs.
-- **Redis — planned:** Stores fast-changing rate-limit counters and cache entries.
+- **Groq & Gemini adapters — implemented (Day 2–3):** Live-verified OpenAI-compatible upstream inference adapters (`openai/gpt-oss-20b` on Groq, `gemini-2.5-flash` on Gemini).
+- **Ollama adapter — planned (optional):** Local inference backend if time permits after in-scope milestones.
+- **Service orchestration (`app/services/`) — planned (Wk 3):** Keeps `app/api/` routes thin by moving request orchestration out of route handlers.
+- **Request ID middleware (`app/middleware/request_id.py`) — implemented (Week 3):** Validates/generates `X-Request-ID`, exposes it via `ContextVar` + response header, and attaches `req=<id>` to structured logs.
+- **OpenAI error envelope (`app/core/errors.py`) — implemented (Week 3):** Centralized exception handlers returning `{"error": {"message", "type", "code"}}` without leaking internal tracebacks.
+- **API-key auth (`api_keys`) — planned (Wk 4):** Validates hashed gateway API keys stored in PostgreSQL.
+- **Request logger (`request_logs`) — planned (Wk 4):** Records request metadata, latency, status, provider, model, and token usage in PostgreSQL.
+- **Rate limiter & quotas — planned (Wk 5):** Redis-backed per-key request/usage limits.
+- **Token & cost tracking — planned (Wk 5):** Configurable pricing file, per-key cost/usage reports, and monthly budget limits.
+- **Model router & fallback — planned (Wk 6):** Cheap vs strong policy config, timeouts, safe bounded retries with backoff, and provider fallback.
+- **Guardrails — planned (Wk 6):** Deterministic request size limits and PII masking, plus heuristic prompt-injection detection with documented limits.
+- **Semantic cache — planned (Wk 7):** Parameter-aware cache (model, temperature, system prompt, etc.) with embeddings, similarity threshold, TTL, invalidation, bypass, and stats.
+- **Benchmarks & eval script — planned (Wk 8):** Reproducible latency/throughput/cost/cache/guardrail measurement with a small labeled dataset.
+- **PostgreSQL — planned (Wk 4):** Stores hashed API keys, request logs, and usage records (via SQLAlchemy + Alembic).
+- **Redis — planned (Wk 5/7):** Stores rate-limit counters and cache metadata.

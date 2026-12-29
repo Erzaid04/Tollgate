@@ -1,54 +1,50 @@
 # llm-gateway
 
-Applications that integrate directly with LLM providers end up tightly coupled to provider-specific SDKs, API formats, rate limits, and failure modes. **llm-gateway** is a FastAPI proxy that sits between client apps and multiple LLM providers (Groq, Gemini, and Ollama), exposing one consistent API while centralizing authentication, rate limiting, logging, caching, routing, and guardrails.
+Applications that integrate directly with LLM providers end up tightly coupled to provider-specific SDKs, API formats, rate limits, and failure modes. **llm-gateway** is a FastAPI proxy that sits between client apps and multiple LLM providers (Groq, Gemini, and optional Ollama), exposing one OpenAI-compatible API while centralizing authentication, rate limiting, cost tracking, logging, caching, routing, and guardrails.
 
-> **Current status:** Day 3 complete — `GET /health`, `LLMProvider` interface + factory, OpenAI-compatible `POST /v1/chat/completions` supporting **Groq** and **Gemini** (via `X-Provider` or `DEFAULT_PROVIDER`), 24 passing tests, Docker, and CI. No database, auth, rate limiting, or cache yet.
+> **Current status:** Day 3 complete — `GET /health`, `LLMProvider` interface + factory, live-verified `POST /v1/chat/completions` for **Groq** and **Gemini** (currently via `X-Provider` header or `DEFAULT_PROVIDER`; moving to `provider/model` prefix in Week 3), 24 mocked tests passing, Docker, and CI. No database, auth, rate limiting, cost tracking, or cache yet.
 
-## Planned Features
+## Scope Summary
 
-### MVP
-- OpenAI-compatible `POST /v1/chat/completions` proxy endpoint
-- Provider adapters for Groq, Gemini, and local Ollama
-- API-key authentication for gateway clients
-- Request logging and latency/token tracking in PostgreSQL
-- Basic per-key rate limiting with Redis
+### In Scope (Must Have)
+- OpenAI-compatible API: `POST /v1/chat/completions`, `GET /v1/models`, streaming (SSE), standardized error responses
+- Multi-provider behind `LLMProvider` (Groq, Gemini; Ollama optional) with `provider/model` prefix + `DEFAULT_PROVIDER`
+- API-key authentication (hashed keys) and request logging in PostgreSQL (SQLAlchemy + Alembic)
+- Redis-backed per-key rate limiting and usage quotas
+- Token/cost tracking via pricing config file, per-key reports, and monthly budget limit
+- Parameter-aware semantic cache (embeddings, threshold, TTL, invalidation, bypass, stats)
+- Model routing (cheap vs strong), timeouts, safe retries with backoff, provider fallback
+- Basic guardrails (size limits, prompt-injection pattern detection, PII detection/masking)
+- Mocked Pytest suite, Ruff lint/format, GitHub Actions CI
+- Reproducible benchmarks and small labeled evaluation script
+- Docker Compose (gateway, PostgreSQL, Redis), multi-stage non-root `Dockerfile`, health checks
 
-### Later
-- Semantic response cache (reduce cost and latency for similar prompts)
-- Model routing and fallback policies across providers
-- Input/output guardrails (prompt/response checks and safety rules)
-- Streaming responses (SSE) and Prometheus-style metrics
+### Optional Later *(only after all in-scope items are finished and verified)*
+- One observability tool (Prometheus metrics **OR** Langfuse, not both)
+- Circuit breaker
+- Admin endpoints and dashboard (`GatewayOps` React frontend)
 
-## Architecture
+### Out of Scope
+Kubernetes, MCP, RAGAS, OpenTelemetry + Grafana stack, user-level permission systems.
 
-```text
-+--------+      +---------------------------------------------------+      +----------------+
-| Client | ---> |                 llm-gateway (FastAPI)             | ---> | LLM Providers  |
-|  App   |      |  [auth] -> [rate limit] -> [guardrails]           |      | Groq / Gemini  |
-+--------+      |            -> [semantic cache] -> [model router]  |      | / Ollama       |
-                +-----------------------+---------------------------+      +----------------+
-                                        |
-                              +---------+---------+
-                              |                   |
-                              v                   v
-                        +------------+      +-----------+
-                        | PostgreSQL |      |   Redis   |
-                        | (logs/keys)|      | (limits / |
-                        +------------+      |   cache)  |
-                                            +-----------+
-```
+## Documentation
 
-See [docs/architecture.md](docs/architecture.md) for component status and descriptions.
+- **Plan & milestones:** [docs/roadmap.md](docs/roadmap.md) *(single source of truth)*
+- **Architecture & component status:** [docs/architecture.md](docs/architecture.md)
+- **System flows & interview guide:** [docs/system-flow.md](docs/system-flow.md)
+- **Design decisions (ADRs):** [docs/decisions.md](docs/decisions.md)
+- **Daily notes:** [docs/learning-log/](docs/learning-log/)
 
 ## Tech Stack
 
 - **Language & runtime:** Python 3.11+ (tested locally on 3.12.5, built on `python:3.11-slim`)
 - **API framework:** FastAPI + Uvicorn
+- **HTTP client:** `httpx.AsyncClient` (shared via FastAPI `lifespan`)
 - **Validation & config:** Pydantic v2 + `pydantic-settings`
-- **Testing:** Pytest + HTTPX (`TestClient`)
+- **Testing:** Pytest + HTTPX (`MockTransport` / `TestClient`)
 - **Lint & format:** Ruff
 - **Container & CI:** Docker + GitHub Actions
-- **Planned infra:** PostgreSQL, Redis, Groq / Gemini / Ollama
+- **Planned infra:** PostgreSQL (SQLAlchemy + Alembic), Redis, optional Ollama
 
 ## Run Locally
 
@@ -70,7 +66,7 @@ See [docs/architecture.md](docs/architecture.md) for component status and descri
    ```
    - `GROQ_API_KEY=...` (free key at https://console.groq.com)
    - `GEMINI_API_KEY=...` (optional, free key at https://aistudio.google.com)
-   - `DEFAULT_PROVIDER=groq` (clients can override per request with header `X-Provider: gemini` or `X-Provider: groq`)
+   - `DEFAULT_PROVIDER=groq` (currently overridable via `X-Provider: gemini` header; switching to `provider/model` in Week 3)
    - `/health` works without any key; calling a provider without its key returns `503`.
 
 4. Start the server:
@@ -78,19 +74,9 @@ See [docs/architecture.md](docs/architecture.md) for component status and descri
    uvicorn app.main:app --reload
    ```
 
-5. Check the endpoints:
+5. Check endpoints:
    - Health check: `http://localhost:8000/health`
    - Swagger UI: `http://localhost:8000/docs`
-
-Expected `/health` response:
-```json
-{
-  "status": "ok",
-  "service": "llm-gateway",
-  "version": "0.1.0",
-  "environment": "development"
-}
-```
 
 ## Run Tests & Lint
 
@@ -104,19 +90,11 @@ ruff format --check .
 
 ```powershell
 docker build -t llm-gateway:dev .
-docker run --rm -p 8000:8000 llm-gateway:dev
+docker run --rm -p 8000:8000 --env-file .env llm-gateway:dev
 ```
 
-Then probe `http://localhost:8000/health`.
+*(You can omit `--env-file .env` to test `/health` without keys.)*
 
-## 8-Week Roadmap
+## Roadmap
 
-- [x] **Week 1:** Project skeleton, config, logging, `/health`, tests, Docker, CI, docs
-- [x] **Week 2 (Day 2):** `POST /v1/chat/completions` forwarding to Groq (`httpx.AsyncClient` + mocked tests)
-- [x] **Week 3 (Day 3):** Provider interface (`LLMProvider`) + Gemini adapter (`X-Provider` selection)
-- [ ] **Week 3 (later):** Add Ollama adapter once installed locally
-- [ ] **Week 4:** PostgreSQL setup, API-key authentication, and request logging
-- [ ] **Week 5:** Redis-backed rate limiting and basic usage quotas
-- [ ] **Week 6:** Semantic caching for repeated or similar prompts
-- [ ] **Week 7:** Model routing, fallback chains, and input/output guardrails
-- [ ] **Week 8:** Streaming support, end-to-end tests, load testing, and polish
+See [docs/roadmap.md](docs/roadmap.md) for the full 8-week plan, dependencies, effort estimates, and cut order.

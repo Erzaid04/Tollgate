@@ -1,34 +1,20 @@
 # System Flow & Interview Guide — `llm-gateway`
 
-A deep-dive technical reference showing how `llm-gateway` works end-to-end: what runs **today (Day 1)**, how the **full planned architecture** handles real LLM traffic, how **PostgreSQL and Redis** fit together, and how to explain every design choice clearly in backend/GenAI interviews.
+A deep-dive technical reference showing how `llm-gateway` works end-to-end: the **current runtime foundation**, how the **full planned architecture** handles real LLM traffic, how **PostgreSQL and Redis** fit together, and how to explain every design choice clearly in backend/GenAI interviews.
 
-> **Honesty rule for interviews:** Always separate what is **already implemented** from what is **planned**. Today, Day 1 ships the production-style FastAPI skeleton, `GET /health`, tests, Docker, and CI. LLM calls, auth, rate limiting, caching, routing, guardrails, PostgreSQL, and Redis are **planned** for Weeks 2–8.
-
----
-
-## 1. Implementation Status Matrix
-
-| Component | Status | Location / Target | Purpose |
-| :--- | :--- | :--- | :--- |
-| Typed config (`pydantic-settings` + `lru_cache`) | **Implemented (Day 1)** | `app/core/config.py` | Single validated source for env vars and `.env` |
-| Structured stdout logging | **Implemented (Day 1)** | `app/core/logging.py` | One-time setup (`timestamp \| level \| module \| message`) |
-| App factory (`create_app()`) | **Implemented (Day 1)** | `app/main.py` | Builds FastAPI app without import-time side effects |
-| Health schema & endpoint (`GET /health`) | **Implemented (Day 1)** | `app/schemas/health.py`, `app/api/health.py` | Liveness/readiness check using Pydantic response model |
-| Automated tests & lint | **Implemented (Day 1)** | `tests/test_health.py`, `pyproject.toml` | Pytest + HTTPX + Ruff lint & format |
-| Non-root container & `HEALTHCHECK` | **Implemented (Day 1)** | `Dockerfile`, `.dockerignore` | `python:3.11-slim`, user `appuser`, stdlib health probe |
-| CI pipeline | **Implemented (Day 1)** | `.github/workflows/ci.yml` | Runs Ruff lint, format check, and Pytest on push/PR |
-| Chat proxy (`POST /v1/chat/completions`) | Planned (Day 2 / Wk 2) | `app/api/`, `app/providers/` | OpenAI-compatible proxy to Groq, Gemini, Ollama |
-| API-key authentication | Planned (Wk 4) | `app/core/`, DB | Validates hashed gateway API keys |
-| Request logging (audit trail) | Planned (Wk 4) | PostgreSQL (`request_logs`) | Tracks latency, status, model, tokens, cache hit |
-| Rate limiting | Planned (Wk 5) | Redis | Per-key sliding/fixed-window quotas |
-| Semantic cache | Planned (Wk 6) | Redis / vector store | Reuses answers for identical or similar prompts |
-| Model routing & fallback | Planned (Wk 7) | Router / provider layer | Chooses provider/model and fails over on errors |
-| Input/output guardrails | Planned (Wk 7) | Guardrails layer | Safety, size, and policy checks |
-| Streaming (SSE) & load testing | Planned (Wk 8) | API + tests | Low-TTFT streaming responses and perf validation |
+> **Honesty rule for interviews:** Always separate what is **already implemented** from what is **planned**. Do not duplicate status here — see [architecture.md](architecture.md) for live component status and [roadmap.md](roadmap.md) for the 8-week schedule.
 
 ---
 
-## 2. Actual Day 1 Runtime Flow
+## 1. Status & Schedule (Single Source of Truth)
+
+- **Implemented vs planned components:** [docs/architecture.md](architecture.md)
+- **8-week milestones, cut order, and out-of-scope list:** [docs/roadmap.md](roadmap.md)
+- **Design choices and trade-offs (ADRs):** [docs/decisions.md](decisions.md)
+
+---
+
+## 2. Actual Day 1 Runtime Flow *(initial skeleton baseline)*
 
 ### 2.1 Startup & Request Sequence
 
