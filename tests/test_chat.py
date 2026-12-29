@@ -5,7 +5,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.chat import get_llm_provider
-from app.core.config import get_settings
 from app.main import create_app
 from app.providers.groq import GroqClient
 
@@ -117,7 +116,9 @@ def test_chat_completion_missing_api_key_returns_503(api_key: str | None) -> Non
     )
 
     assert response.status_code == 503
-    assert "GROQ_API_KEY" in response.json()["detail"]
+    assert response.json()["error"]["type"] == "service_unavailable"
+    assert response.json()["error"]["code"] == "service_unavailable"
+    assert "GROQ_API_KEY" in response.json()["error"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -212,17 +213,14 @@ def test_chat_completion_reads_real_lifespan_and_returns_503_when_unset(
     # Override env vars directly so an existing local .env does not leak into tests.
     monkeypatch.setenv("DEFAULT_PROVIDER", "groq")
     monkeypatch.setenv("GROQ_API_KEY", "")
-    get_settings.cache_clear()
-    try:
-        with TestClient(create_app()) as client:
-            response = client.post(
-                "/v1/chat/completions",
-                json={"messages": [{"role": "user", "content": "Hi"}]},
-            )
-            assert response.status_code == 503
-            assert "GROQ_API_KEY" in response.json()["detail"]
-    finally:
-        get_settings.cache_clear()
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        )
+        assert response.status_code == 503
+        assert response.json()["error"]["type"] == "service_unavailable"
+        assert "GROQ_API_KEY" in response.json()["error"]["message"]
 
 
 def test_chat_completion_routes_to_gemini_via_header(
@@ -245,26 +243,21 @@ def test_chat_completion_routes_to_gemini_via_header(
     monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
     monkeypatch.setattr("app.main.httpx.AsyncClient", make_mock_async_client)
-    get_settings.cache_clear()
-    try:
-        with TestClient(create_app()) as client:
-            response = client.post(
-                "/v1/chat/completions",
-                headers={"X-Provider": " GeMiNi "},
-                json={"messages": [{"role": "user", "content": "Hi Gemini"}]},
-            )
-            assert response.status_code == 200
-            assert captured["url"] == (
-                "https://generativelanguage.googleapis.com/v1beta/openai/"
-                "chat/completions"
-            )
-            assert captured["auth"] == "Bearer fake-gemini-key"
-            assert captured["body"] == {
-                "model": "gemini-2.5-flash",
-                "messages": [{"role": "user", "content": "Hi Gemini"}],
-            }
-    finally:
-        get_settings.cache_clear()
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            headers={"X-Provider": " GeMiNi "},
+            json={"messages": [{"role": "user", "content": "Hi Gemini"}]},
+        )
+        assert response.status_code == 200
+        assert captured["url"] == (
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        )
+        assert captured["auth"] == "Bearer fake-gemini-key"
+        assert captured["body"] == {
+            "model": "gemini-2.5-flash",
+            "messages": [{"role": "user", "content": "Hi Gemini"}],
+        }
 
 
 def test_chat_completion_blank_provider_header_uses_default(
@@ -272,30 +265,26 @@ def test_chat_completion_blank_provider_header_uses_default(
 ) -> None:
     monkeypatch.setenv("DEFAULT_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "")
-    get_settings.cache_clear()
-    try:
-        with TestClient(create_app()) as client:
-            response = client.post(
-                "/v1/chat/completions",
-                headers={"X-Provider": "   "},
-                json={"messages": [{"role": "user", "content": "Hi"}]},
-            )
-            assert response.status_code == 503
-            assert "GEMINI_API_KEY" in response.json()["detail"]
-    finally:
-        get_settings.cache_clear()
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            headers={"X-Provider": "   "},
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        )
+        assert response.status_code == 503
+        assert response.json()["error"]["type"] == "service_unavailable"
+        assert "GEMINI_API_KEY" in response.json()["error"]["message"]
 
 
 def test_chat_completion_unsupported_provider_header_returns_400() -> None:
-    get_settings.cache_clear()
-    try:
-        with TestClient(create_app()) as client:
-            response = client.post(
-                "/v1/chat/completions",
-                headers={"X-Provider": "unknown-llm"},
-                json={"messages": [{"role": "user", "content": "Hi"}]},
-            )
-            assert response.status_code == 400
-            assert "Unsupported provider 'unknown-llm'" in response.json()["detail"]
-    finally:
-        get_settings.cache_clear()
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            headers={"X-Provider": "unknown-llm"},
+            json={"messages": [{"role": "user", "content": "Hi"}]},
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["type"] == "invalid_request_error"
+        assert (
+            "Unsupported provider 'unknown-llm'" in response.json()["error"]["message"]
+        )
