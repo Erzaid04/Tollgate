@@ -13,6 +13,7 @@ class ChatCompletionRequest(BaseModel):
     model: str | None = None
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     max_tokens: int | None = Field(default=None, ge=1)
+    stream: bool = False
 
 
 class ChatCompletionChoiceMessage(BaseModel):

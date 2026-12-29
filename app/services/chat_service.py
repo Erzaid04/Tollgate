@@ -1,10 +1,11 @@
 import logging
 import time
+from collections.abc import AsyncIterator
 
 import httpx
 
 from app.core.config import Settings
-from app.providers.base import ProviderError
+from app.providers.base import LLMProvider, ProviderError
 from app.providers.factory import build_provider, parse_model_target
 from app.schemas.chat import ChatCompletionRequest, ChatCompletionResponse
 
@@ -18,9 +19,9 @@ class ChatService:
         self.settings = settings
         self.http_client = http_client
 
-    async def create_chat_completion(
+    def _prepare(
         self, payload: ChatCompletionRequest
-    ) -> ChatCompletionResponse:
+    ) -> tuple[LLMProvider, ChatCompletionRequest]:
         provider_name, upstream_model = parse_model_target(
             payload.model, self.settings.DEFAULT_PROVIDER
         )
@@ -29,9 +30,14 @@ class ChatService:
             http_client=self.http_client,
             settings=self.settings,
         )
-
         # Strip the gateway's provider/ prefix before forwarding to the upstream API.
         upstream_payload = payload.model_copy(update={"model": upstream_model})
+        return provider, upstream_payload
+
+    async def create_chat_completion(
+        self, payload: ChatCompletionRequest
+    ) -> ChatCompletionResponse:
+        provider, upstream_payload = self._prepare(payload)
 
         started = time.perf_counter()
         try:
@@ -58,3 +64,42 @@ class ChatService:
             total_tokens,
         )
         return result
+
+    async def stream_chat_completion(
+        self, payload: ChatCompletionRequest
+    ) -> AsyncIterator[bytes]:
+        provider, upstream_payload = self._prepare(payload)
+
+        started = time.perf_counter()
+        try:
+            upstream_stream = await provider.stream_chat_completions(upstream_payload)
+        except ProviderError as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            logger.warning(
+                "Chat stream failed provider=%s status=%d latency_ms=%d detail=%s",
+                provider.name,
+                exc.status_code,
+                elapsed_ms,
+                exc.detail,
+            )
+            raise
+
+        logger.info(
+            "Chat stream started provider=%s model=%s",
+            provider.name,
+            upstream_payload.model or "default",
+        )
+
+        async def _logged_stream() -> AsyncIterator[bytes]:
+            try:
+                async for chunk in upstream_stream:
+                    yield chunk
+            finally:
+                elapsed_ms = int((time.perf_counter() - started) * 1000)
+                logger.info(
+                    "Chat stream finished provider=%s latency_ms=%d",
+                    provider.name,
+                    elapsed_ms,
+                )
+
+        return _logged_stream()
