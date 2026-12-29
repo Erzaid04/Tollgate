@@ -19,7 +19,7 @@ This file is the **single source of truth** for milestones, dependencies, cut or
 - [x] Standardized OpenAI error envelope (`{"error": {"message", "type", "code"}}`)
 - [x] `provider/model` prefix parsing (splitting only on the first `/` and checking `SUPPORTED_PROVIDERS` so `openai/gpt-oss-20b` isn't misread), superseding `X-Provider` with ADR-009
 - [x] `GET /v1/models` listing configured models
-- [ ] Extract `app/services/chat_service.py` so `app/api/` routes stay thin
+- [x] Extract `app/services/chat_service.py` so `app/api/` routes stay thin
 - [ ] Streaming (SSE) on `POST /v1/chat/completions` *(cut first after Ollama if behind)*
 
 ### Week 4 — PostgreSQL, API-Key Auth & Request Logging (6h)

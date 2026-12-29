@@ -28,7 +28,8 @@ Instead of your app talking directly to Groq or Gemini with different keys and f
 | `app/schemas/models.py` | Defines the JSON shape returned by `GET /v1/models` (`ModelInfo`, `ModelListResponse`). | Guarantees `/v1/models` matches OpenAI's standard `{"object": "list", "data": [...]}` format. |
 | `app/api/health.py` | Handles `GET /health` and returns status, name, version, and environment from `Settings`. | Lets you and Docker check if the server is alive. |
 | `app/api/models.py` | Handles `GET /v1/models` and lists `groq/<model>` and `gemini/<model>` from `Settings`. | Lets clients discover the exact `provider/model` names the gateway accepts. |
-| `app/api/chat.py` | Handles `POST /v1/chat/completions`: parses `provider/model` (or uses `DEFAULT_PROVIDER`), strips the prefix, calls the provider, logs latency & token count, and returns the reply. | The main door for client chat requests. |
+| `app/api/chat.py` | Thin HTTP handler for `POST /v1/chat/completions`: hands the request to `ChatService` and turns `ProviderError` into an HTTP error. | Keeps web/HTTP details separate from business logic. |
+| `app/services/chat_service.py` | Orchestrates a chat call (`ChatService`): parses `provider/model`, picks the provider, strips the prefix, times the request, and logs metadata safely. | Ready for Weeks 4–7 (auth, rate limits, guardrails, cache, routing) without turning `app/api/chat.py` into one giant function. |
 | `app/providers/base.py` | Defines: (1) `ProviderError` (clean error class), (2) `LLMProvider` (the common "contract"), and (3) `OpenAICompatibleProvider` (shared HTTP/auth/timeout/error code). | Avoids copy-pasting the same 60 lines of HTTP code for every provider. |
 | `app/providers/groq.py` | `GroqClient` — 4 lines inheriting from `OpenAICompatibleProvider` with `name = "groq"` and `api_key_env_name = "GROQ_API_KEY"`. | Labels Groq clearly in logs and error messages. |
 | `app/providers/gemini.py` | `GeminiClient` — 4 lines inheriting from `OpenAICompatibleProvider` with `name = "gemini"` and `api_key_env_name = "GEMINI_API_KEY"`. | Same for Gemini. |
@@ -41,6 +42,7 @@ Instead of your app talking directly to Groq or Gemini with different keys and f
 | `tests/conftest.py` | Clears cached `Settings` before and after **every** test automatically so tests never affect each other. |
 | `tests/test_health.py` | Checks `/health` returns `200`, the right JSON keys, and reads values from `Settings`. |
 | `tests/test_chat.py` | Checks `/v1/chat/completions` with fake/mocked replies (happy path, `gemini/` prefix stripping, `groq/openai/...` first-slash rule, bare model fallback, `groq/` empty-model `400`, bad input `422`, missing key `503`, timeout `504`, rate limit `429`, upstream `500` no key leak). |
+| `tests/test_chat_service.py` | Tests `ChatService` directly without FastAPI/`TestClient` (prefix stripping, missing-key `ProviderError`). |
 | `tests/test_models.py` | Checks `GET /v1/models` returns OpenAI's list format with `groq/...` and `gemini/...` IDs. |
 | `tests/test_providers.py` | Checks `parse_model_target()`, `build_provider()`, capped error message length, `SecretStr` masking, `LOG_LEVEL` validation, and `timeout > 0`. |
 | `tests/test_middleware_and_errors.py` | Checks `X-Request-ID` generation/validation, `422` OpenAI error format, and safe `500` response (still includes `X-Request-ID`!). |
@@ -82,8 +84,13 @@ flowchart LR
 
     ChatAPI --> Config
     ChatAPI --> ChatSchema["app/schemas/chat.py"]
-    ChatAPI --> Factory["app/providers/factory.py"]
+    ChatAPI --> ChatService["app/services/chat_service.py"]
     ChatAPI --> Base["app/providers/base.py"]
+
+    ChatService --> Config
+    ChatService --> ChatSchema
+    ChatService --> Factory["app/providers/factory.py"]
+    ChatService --> Base
 
     Factory --> Groq["app/providers/groq.py"]
     Factory --> Gemini["app/providers/gemini.py"]
@@ -126,18 +133,19 @@ flowchart TD
     A["1. Client sends POST /v1/chat/completions + JSON (optional model: 'provider/model')"] --> B["2. RequestIDMiddleware (app/middleware/request_id.py)"]
     B -->|"Assigns X-Request-ID"| C["3. FastAPI validates JSON (app/schemas/chat.py)"]
     C -->|"Invalid -> 422"| ERR["errors.py returns OpenAI error JSON"]
-    C -->|"Valid"| D["4. parse_model_target() (app/providers/factory.py)"]
+    C -->|"Valid"| CS["4. ChatService (app/services/chat_service.py)"]
+    CS --> D["5. parse_model_target() (app/providers/factory.py)"]
     D -->|"'groq/' empty -> 400"| ERR
-    D -->|"Splits first / only"| E["5. build_provider() (app/providers/factory.py)"]
+    D -->|"Splits first / only"| E["6. build_provider() (app/providers/factory.py)"]
     E -->|"Unknown name -> 400"| ERR
-    E -->|"Unwraps SecretStr key"| F["6. GroqClient or GeminiClient (app/providers/base.py)"]
+    E -->|"Unwraps SecretStr key"| F["7. GroqClient or GeminiClient (app/providers/base.py)"]
     F -->|"Key missing -> 503"| ERR
-    F -->|"POST via shared AsyncClient"| G["7. Groq / Gemini API"]
+    F -->|"POST via shared AsyncClient"| G["8. Groq / Gemini API"]
     G -->|"Timeout -> 504 / 429 -> 429 / 5xx -> 502"| ERR
-    G -->|"200 JSON"| H["8. Validates ChatCompletionResponse"]
-    H --> I["9. chat.py logs provider, model, latency_ms, tokens"]
-    I --> J["10. RequestIDMiddleware adds X-Request-ID header"]
-    J --> K["11. Client receives 200 OK JSON"]
+    G -->|"200 JSON"| H["9. Validates ChatCompletionResponse"]
+    H --> I["10. ChatService logs provider, model, latency_ms, tokens"]
+    I --> J["11. RequestIDMiddleware adds X-Request-ID header"]
+    J --> K["12. Client receives 200 OK JSON"]
 ```
 
 **In plain words:**

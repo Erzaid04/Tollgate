@@ -28,7 +28,7 @@ This document is the **single source of truth** for component status in `llm-gat
 - **Provider interface & factory (`app/providers/`) — implemented (Day 3–4):** Common `LLMProvider` `Protocol`, shared `OpenAICompatibleProvider` base, thin `GroqClient` and `GeminiClient` adapters, `parse_model_target()`, and `build_provider()` lookup.
 - **Groq & Gemini adapters — implemented (Day 2–3):** Live-verified OpenAI-compatible upstream inference adapters (`openai/gpt-oss-20b` on Groq, `gemini-2.5-flash` on Gemini).
 - **Ollama adapter — planned (optional):** Local inference backend if time permits after in-scope milestones.
-- **Service orchestration (`app/services/`) — planned (Wk 3):** Keeps `app/api/` routes thin by moving request orchestration out of route handlers.
+- **Service orchestration (`app/services/chat_service.py`) — implemented (Week 3):** Holds chat orchestration (prefix parsing, provider selection, timing, metadata logging) independently of FastAPI so `app/api/` routes stay thin.
 - **Request ID middleware (`app/middleware/request_id.py`) — implemented (Week 3):** Validates/generates `X-Request-ID`, exposes it via `ContextVar` + response header, and attaches `req=<id>` to structured logs.
 - **OpenAI error envelope (`app/core/errors.py`) — implemented (Week 3):** Centralized exception handlers returning `{"error": {"message", "type", "code"}}` without leaking internal tracebacks.
 - **API-key auth (`api_keys`) — planned (Wk 4):** Validates hashed gateway API keys stored in PostgreSQL.
