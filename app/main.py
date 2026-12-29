@@ -7,6 +7,7 @@ from fastapi import FastAPI
 
 from app.api.chat import router as chat_router
 from app.api.health import router as health_router
+from app.api.models import router as models_router
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
@@ -36,6 +37,7 @@ def create_app() -> FastAPI:
     register_exception_handlers(application)
     application.include_router(health_router)
     application.include_router(chat_router)
+    application.include_router(models_router)
 
     logger.info(
         "Starting %s v%s in %s mode",

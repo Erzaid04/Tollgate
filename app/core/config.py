@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     LOG_LEVEL: LogLevel = "INFO"
     APP_VERSION: str = "0.1.0"
 
-    # Provider selection (used when client omits X-Provider header).
+    # Fallback provider when "model" omits a known provider/ prefix.
     DEFAULT_PROVIDER: str = "groq"
 
     # Upstream Groq config (keep real keys only in local .env / secrets manager).

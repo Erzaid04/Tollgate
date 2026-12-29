@@ -2,46 +2,46 @@ import logging
 import time
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.config import Settings, get_settings
-from app.providers.base import LLMProvider, ProviderError
-from app.providers.factory import build_provider
+from app.providers.base import ProviderError
+from app.providers.factory import build_provider, parse_model_target
 from app.schemas.chat import ChatCompletionRequest, ChatCompletionResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", tags=["chat"])
 
 
-def get_llm_provider(
-    request: Request,
-    settings: Annotated[Settings, Depends(get_settings)],
-    x_provider: Annotated[str | None, Header(alias="X-Provider")] = None,
-) -> LLMProvider:
-    # Blank or omitted header falls back to the configured DEFAULT_PROVIDER.
-    provider_name = (
-        x_provider.strip()
-        if x_provider and x_provider.strip()
-        else settings.DEFAULT_PROVIDER
-    )
-    try:
-        return build_provider(
-            provider_name=provider_name,
-            http_client=request.app.state.http_client,
-            settings=settings,
-        )
-    except ProviderError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+def get_http_client(request: Request) -> httpx.AsyncClient:
+    return request.app.state.http_client
 
 
 @router.post("/chat/completions", response_model=ChatCompletionResponse)
 async def create_chat_completion(
     payload: ChatCompletionRequest,
-    provider: Annotated[LLMProvider, Depends(get_llm_provider)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    http_client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
 ) -> ChatCompletionResponse:
+    try:
+        provider_name, upstream_model = parse_model_target(
+            payload.model, settings.DEFAULT_PROVIDER
+        )
+        provider = build_provider(
+            provider_name=provider_name,
+            http_client=http_client,
+            settings=settings,
+        )
+    except ProviderError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    # Strip the gateway's provider/ prefix before forwarding to the upstream API.
+    upstream_payload = payload.model_copy(update={"model": upstream_model})
+
     started = time.perf_counter()
     try:
-        result = await provider.chat_completions(payload)
+        result = await provider.chat_completions(upstream_payload)
     except ProviderError as exc:
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         logger.warning(
