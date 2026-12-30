@@ -46,7 +46,46 @@ Kubernetes, MCP, RAGAS, OpenTelemetry + Grafana stack, user-level permission sys
 - **Container & CI:** Docker + GitHub Actions
 - **Planned infra:** PostgreSQL (SQLAlchemy + Alembic), Redis, optional Ollama
 
-## Run Locally
+## Run with Docker Compose (gateway + PostgreSQL + Redis)
+
+This is the recommended way to run the full stack locally from Week 4 onward.
+
+1. Copy the example env file and fill in your API keys and passwords:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+   Edit `.env` and set at minimum `GROQ_API_KEY` (and `GEMINI_API_KEY` if you want Gemini). The Postgres and Redis defaults (`changeme`, empty Redis password) are fine for local development.
+
+2. Build and start all services in the background:
+   ```powershell
+   docker compose up -d --build
+   ```
+   The gateway waits for both Postgres and Redis to pass their health checks before starting, so the first boot takes about 15–20 seconds.
+
+3. Check that all three services are healthy:
+   ```powershell
+   docker compose ps
+   ```
+   All three should show `healthy` or `running`.
+
+4. Hit the health endpoint:
+   ```powershell
+   curl http://localhost:8000/health
+   ```
+
+5. Stop the stack (data is preserved):
+   ```powershell
+   docker compose down
+   ```
+
+6. Stop and **delete all data** (destroys the Postgres named volume):
+   ```powershell
+   docker compose down -v
+   ```
+
+> **Ports:** PostgreSQL (`5432`) and Redis (`6379`) are bound to `127.0.0.1` only — they are reachable from your machine but not from your local network.
+
+## Run Locally (without Compose)
 
 1. Create and activate a virtual environment:
    ```powershell

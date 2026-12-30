@@ -39,5 +39,5 @@ This document is the **single source of truth** for component status in `llm-gat
 - **Guardrails — planned (Wk 6):** Deterministic request size limits and PII masking, plus heuristic prompt-injection detection with documented limits.
 - **Semantic cache — planned (Wk 7):** Parameter-aware cache (model, temperature, system prompt, etc.) with embeddings, similarity threshold, TTL, invalidation, bypass, and stats.
 - **Benchmarks & eval script — planned (Wk 8):** Reproducible latency/throughput/cost/cache/guardrail measurement with a small labeled dataset.
-- **PostgreSQL — planned (Wk 4):** Stores hashed API keys, request logs, and usage records (via SQLAlchemy + Alembic).
-- **Redis — planned (Wk 5/7):** Stores rate-limit counters and cache metadata.
+- **PostgreSQL — container running (Wk 4):** `postgres:16-alpine` service in `docker-compose.yml`, data persisted in named volume `postgres_data`, port bound to `127.0.0.1:5432`. Schema (hashed API keys, request logs, usage records via SQLAlchemy + Alembic) is next.
+- **Redis — container running (Wk 4/5):** `redis:7-alpine` service in `docker-compose.yml`, optional AUTH password via `REDIS_PASSWORD`, port bound to `127.0.0.1:6379`. Rate-limit counters and cache metadata planned for Weeks 5 and 7.

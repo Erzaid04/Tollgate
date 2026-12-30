@@ -73,3 +73,17 @@ Short records capturing why key technical choices were made.
 - **Decision:** Open upstream streams using `http_client.build_request(...)` + `send(..., stream=True)`, verify API key and upstream HTTP status *before* returning FastAPI's `StreamingResponse` (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`), and close the upstream response in `finally` inside the byte generator.
 - **Why:** Ensures errors before streaming begins (`503`, `429`, `502`, `504`) still return a clean JSON OpenAI error envelope instead of a broken `200 text/event-stream`, prevents connection leaks on early client disconnects, and avoids unsafe mid-stream retries that could duplicate tokens or billing.
 - **Trade-off:** Because chunks are forwarded as raw bytes for low latency, streaming responses do not yet parse final `usage` token counts (cost/usage tracking for streams will be handled explicitly when Week 5 adds token/cost tracking).
+
+## ADR-011: Docker Compose with pinned images, localhost-only ports, named volume, and healthcheck-based startup
+
+- **Context:** Week 4 adds PostgreSQL (for API-key auth and request logging) and Redis (for rate limiting and semantic cache). Running each service by hand with separate `docker run` commands is error-prone; the gateway must not start before its dependencies are ready.
+- **Decision:** Add `docker-compose.yml` with three services (`gateway`, `postgres:16-alpine`, `redis:7-alpine`), healthchecks on both data stores, `depends_on: condition: service_healthy` on the gateway, and a named volume (`postgres_data`) for Postgres.
+- **Why pinned tags (`postgres:16-alpine`, `redis:7-alpine`):** Floating `:latest` tags can silently pull a breaking major version. Pinning to a minor-version stream gives automatic patch updates while preventing surprise upgrades.
+- **Why localhost-only ports (`127.0.0.1:5432`, `127.0.0.1:6379`):** Publishing on `0.0.0.0` would expose the database and cache to every interface on the developer's machine, including LAN and VPN. Restricting to `127.0.0.1` limits access to the local machine, reducing accidental exposure without breaking any local workflow.
+- **Why a named volume:** A bind-mount would require the host path to exist and would scatter data files around the developer's filesystem. A named Docker volume is managed entirely by Docker, survives `docker compose down`, and is deleted explicitly with `docker compose down -v`.
+- **Why `depends_on: condition: service_healthy`:** `depends_on` without a condition only waits for the container process to start, not for the service inside it to be ready. Postgres needs several seconds to initialise its data directory on first boot; starting the gateway before `pg_isready` passes would cause connection errors that are hard to debug.
+- **Trade-off:** Healthcheck polling adds a few seconds to cold-start time. The `start_period` on Postgres (10s) prevents false negatives during first-boot initialisation.
+
+## Open questions
+
+- **Streaming token usage (needed for Week 5):** Check whether Groq and Gemini return token usage (`usage` field) in the final SSE chunk (`data: [DONE]` or the last `data:` chunk before it). The current streaming code forwards raw bytes and does not parse chunks, so cost tracking for streamed responses will require deciding: (a) parse the final chunk in the byte generator, (b) buffer and count tokens client-side, or (c) make a separate non-streaming call for cost estimation. Resolve this before implementing Week 5 cost tracking.

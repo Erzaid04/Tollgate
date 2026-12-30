@@ -1,0 +1,74 @@
+services:
+
+  # ── PostgreSQL ────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine        # pinned minor-version stream; alpine = smaller image
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      # Bind to 127.0.0.1 so the port is reachable from your laptop only,
+      # not from the local network or internet.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Named volume: data survives container restarts and 'docker compose down'
+      # (destroyed only by 'docker compose down -v').
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # pg_isready exits 0 when Postgres is accepting connections.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s   # give Postgres time to initialise before first check
+
+  # ── Redis ─────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine            # pinned minor-version stream
+    restart: unless-stopped
+    environment:
+      # requirepass sets the AUTH password; empty string disables auth
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command: >
+      sh -c "
+        if [ -n \"$$REDIS_PASSWORD\" ]; then
+          redis-server --requirepass \"$$REDIS_PASSWORD\"
+        else
+          redis-server
+        fi
+      "
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      # redis-cli ping returns PONG when Redis is ready.
+      # -a passes the password only when the variable is set.
+      test: >
+        CMD-SHELL redis-cli
+        ${REDIS_PASSWORD:+-a $REDIS_PASSWORD}
+        ping
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  # ── Gateway ───────────────────────────────────────────────────────────────
+  gateway:
+    build: .                         # uses the existing single-stage Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env                         # all variables (LLM keys, app config, DB URL, Redis URL)
+    ports:
+      - "8000:8000"                  # gateway is intentionally reachable externally
+    depends_on:
+      postgres:
+        condition: service_healthy   # wait for pg_isready to pass before starting
+      redis:
+        condition: service_healthy   # wait for redis-cli ping to pass before starting
+
+# ── Named volumes ─────────────────────────────────────────────────────────
+volumes:
+  postgres_data:
+    # Docker manages the host path; data persists across 'docker compose down'.
+    # Run 'docker compose down -v' to delete it deliberately.
