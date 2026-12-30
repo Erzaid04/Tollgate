@@ -4,6 +4,12 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 
 
+# These tests cover the models listing shape, not auth.
+@pytest.fixture(autouse=True)
+def _bypass_auth(no_auth: None) -> None:  # noqa: PT004
+    ...
+
+
 def test_list_models_returns_openai_shape_with_provider_prefixes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

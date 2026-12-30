@@ -56,6 +56,17 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return _session_factory
 
 
+def reset_engine() -> None:
+    """Reset the module-level engine and session factory singletons.
+
+    Call this in tests that substitute a different DATABASE_URL so the next
+    call to get_engine() picks up the new URL instead of reusing the old one.
+    """
+    global _engine, _session_factory
+    _engine = None
+    _session_factory = None
+
+
 async def get_session(
     settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> AsyncIterator[AsyncSession]:

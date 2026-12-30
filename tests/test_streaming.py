@@ -9,6 +9,12 @@ from app.api.chat import get_http_client
 from app.main import create_app
 
 
+# These tests cover SSE streaming logic, not auth.
+@pytest.fixture(autouse=True)
+def _bypass_auth(no_auth: None) -> None:  # noqa: PT004
+    ...
+
+
 class _TrackingAsyncStream(httpx.AsyncByteStream):
     def __init__(self, chunks: list[bytes]) -> None:
         self._chunks = chunks

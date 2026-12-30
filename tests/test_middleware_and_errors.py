@@ -1,6 +1,13 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+
+
+# Tests that call /v1/chat/completions (validation error test) bypass auth.
+@pytest.fixture(autouse=True)
+def _bypass_auth(no_auth: None) -> None:  # noqa: PT004
+    ...
 
 
 def test_request_id_generated_when_header_missing() -> None:

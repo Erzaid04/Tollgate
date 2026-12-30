@@ -7,6 +7,14 @@ from fastapi.testclient import TestClient
 from app.api.chat import get_http_client
 from app.main import create_app
 
+
+# These tests cover routing and provider logic, not auth.
+# Bypass the auth dependency so no database key is needed.
+@pytest.fixture(autouse=True)
+def _bypass_auth(no_auth: None) -> None:  # noqa: PT004
+    ...
+
+
 FAKE_CHAT_RESPONSE = {
     "id": "chatcmpl-test-123",
     "object": "chat.completion",
