@@ -97,3 +97,27 @@ Short records capturing why key technical choices were made.
 - **Decision (SHA-256 for API keys):** Gateway API keys are generated with `secrets.token_urlsafe(32)` — 256 bits of cryptographic randomness. At that entropy level, finding the plaintext from its SHA-256 hash is computationally infeasible (2²⁵⁶ preimage search space). SHA-256 is therefore safe here. It would NOT be safe for user-chosen passwords: passwords have low entropy and SHA-256 is fast, so an attacker with the hash file can try billions of guesses per second. Passwords need a slow, salted algorithm such as bcrypt or Argon2.
 - **Why:** Keeps the architecture simple (no extra hashing library), gives fast constant-time key lookup by hash, and correctly separates the concerns of key identification (`key_prefix`) from key verification (`key_hash`).
 - **Trade-off:** If a key is compromised, the user must revoke it and generate a new one — there is no way to recover or rotate the plaintext after initial display. This is the correct behaviour for API keys and is documented in the key-creation flow.
+
+## ADR-013: Bearer auth as a FastAPI dependency, generic 401 message, last_used_at throttling, CLI over admin HTTP
+
+- **Context:** Week 4 adds API-key authentication. Several design questions need explicit decisions: how to integrate auth with FastAPI, what error messages to return, how to avoid a DB write on every request, and how operators create and revoke keys.
+
+- **Decision (FastAPI dependency):** Implement auth as `get_authenticated_key` in `app/api/deps.py` using `Depends()`. Routes that require auth declare it as a parameter; `/health` does not. This keeps route handlers free of auth logic and makes the protection visible at the function signature.
+- **Why:** FastAPI's dependency system is the idiomatic way to share cross-cutting concerns. Using `Depends` means: (a) auth runs before the route body, (b) a single test fixture (`dependency_overrides`) bypasses auth cleanly for non-auth tests, (c) adding auth to a new route is one line.
+- **Trade-off:** FastAPI resolves `Depends` at request time, so the dependency function must be declared with the exact function object — patching it in tests requires patching `create_app` to inject `dependency_overrides`, not patching the function name in its module.
+
+- **Decision (generic 401 message):** Every 401 failure — missing header, wrong scheme, unknown key, inactive key, revoked key — returns the identical message: `"Invalid or missing API key."` The real reason is logged internally at INFO/WARNING level without logging the key or its hash.
+- **Why:** Returning different messages for different failure cases lets an attacker enumerate which keys exist ("key not found" vs "key revoked"). A generic message leaks nothing. Logging the reason internally still gives operators full visibility.
+- **Trade-off:** Slightly harder to debug for legitimate users who get a 401 (they can't tell if their key is wrong vs revoked). Acceptable: operators have CLI `list-keys` and `revoke-key` to inspect state.
+
+- **Decision (last_used_at throttling):** `last_used_at` is updated only when the previous value is `None` or more than 1 minute old.
+- **Why:** High-traffic keys could generate one Postgres write per request — hundreds per second. `last_used_at` is a monitoring field, not a billing field; minute-level granularity is sufficient. Throttling reduces DB load with no meaningful loss of information.
+- **Trade-off:** `last_used_at` can be up to 1 minute stale. Acceptable for its purpose (last-seen-active reporting).
+
+- **Decision (CLI over admin HTTP endpoints):** Key creation, listing, and revocation are exposed as a CLI (`python -m app.cli`) using only stdlib `argparse`, not as HTTP admin endpoints.
+- **Why:** Admin HTTP endpoints require their own auth layer, rate limiting, and audit trail — scope that belongs in a later milestone. The CLI runs locally with direct DB access and no network exposure. It stays in scope for Week 4 while keeping the HTTP surface minimal.
+- **Trade-off:** No remote key management without DB access. Acceptable until an admin API is explicitly scoped.
+
+- **Decision (Docker DATABASE_URL override):** `docker-compose.yml` sets `DATABASE_URL` and `REDIS_URL` in the gateway's `environment` block to use Docker service names (`postgres:5432`, `redis:6379`), overriding the `localhost:5433` values in `.env`.
+- **Why:** `localhost` inside a Docker container means the container itself, not the host machine. The gateway container must reach Postgres by its Docker service name. The `.env` values remain correct for the CLI running on the host (connecting via the mapped `5433` port).
+- **Trade-off:** Two URLs for the same logical DB — one for the container, one for the host. Documented clearly in `.env.example` and `docker-compose.yml` comments.

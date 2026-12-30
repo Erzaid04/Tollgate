@@ -54,36 +54,60 @@ This is the recommended way to run the full stack locally from Week 4 onward.
    ```powershell
    Copy-Item .env.example .env
    ```
-   Edit `.env` and set at minimum `GROQ_API_KEY` (and `GEMINI_API_KEY` if you want Gemini). The Postgres and Redis defaults (`changeme`, empty Redis password) are fine for local development.
+   Edit `.env` and set at minimum `GROQ_API_KEY`. The Postgres defaults are fine for local dev.
 
-2. Build and start all services in the background:
+2. Build and start all services:
    ```powershell
    docker compose up -d --build
    ```
-   The gateway waits for both Postgres and Redis to pass their health checks before starting, so the first boot takes about 15–20 seconds.
 
-3. Check that all three services are healthy:
+3. Apply database migrations:
+   ```powershell
+   .venv\Scripts\python -m alembic upgrade head
+   ```
+
+4. Create your first API key (copy the printed value — shown **once only**):
+   ```powershell
+   .venv\Scripts\python -m app.cli create-key --name "my-app"
+   ```
+
+5. Check all services are healthy:
    ```powershell
    docker compose ps
    ```
-   All three should show `healthy` or `running`.
 
-4. Hit the health endpoint:
+6. Call a protected endpoint:
    ```powershell
-   curl http://localhost:8000/health
+   # Set KEY to the value printed by create-key
+   Invoke-WebRequest -Uri http://localhost:8000/v1/models `
+     -Headers @{Authorization="Bearer $KEY"} -UseBasicParsing
    ```
 
-5. Stop the stack (data is preserved):
+7. The health endpoint requires no key:
+   ```powershell
+   Invoke-WebRequest -Uri http://localhost:8000/health -UseBasicParsing
+   ```
+
+8. Stop the stack (data preserved):
    ```powershell
    docker compose down
    ```
 
-6. Stop and **delete all data** (destroys the Postgres named volume):
+9. Stop and delete all data:
    ```powershell
    docker compose down -v
    ```
 
-> **Ports:** PostgreSQL (`5432`) and Redis (`6379`) are bound to `127.0.0.1` only — they are reachable from your machine but not from your local network.
+> **Ports:** PostgreSQL (`5433`) and Redis (`6379`) are bound to `127.0.0.1` only.
+> `DATABASE_URL` in `.env` uses `localhost:5433` for the CLI on your host; `docker-compose.yml` overrides it to `postgres:5432` for the gateway container.
+
+## Key management CLI
+
+```powershell
+.venv\Scripts\python -m app.cli create-key --name "my-app" [--rate-limit 60] [--monthly-budget 10.0]
+.venv\Scripts\python -m app.cli list-keys
+.venv\Scripts\python -m app.cli revoke-key --id <uuid>
+```
 
 ## Run Locally (without Compose)
 

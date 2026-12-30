@@ -31,7 +31,8 @@ This document is the **single source of truth** for component status in `llm-gat
 - **Service orchestration (`app/services/chat_service.py`) — implemented (Week 3):** Holds chat orchestration (prefix parsing, provider selection, timing, metadata logging) independently of FastAPI so `app/api/` routes stay thin.
 - **Request ID middleware (`app/middleware/request_id.py`) — implemented (Week 3):** Validates/generates `X-Request-ID`, exposes it via `ContextVar` + response header, and attaches `req=<id>` to structured logs.
 - **OpenAI error envelope (`app/core/errors.py`) — implemented (Week 3):** Centralized exception handlers returning `{"error": {"message", "type", "code"}}` without leaking internal tracebacks.
-- **API-key auth (`api_keys`) — planned (Wk 4):** Validates hashed gateway API keys stored in PostgreSQL.
+- **API-key auth (`app/api/deps.py`) — implemented (Wk 4):** `get_authenticated_key` FastAPI dependency reads the `Authorization: Bearer <key>` header, hashes the key with SHA-256, looks it up in `api_keys`, checks active/revoked status, throttles `last_used_at` writes to once per minute. Returns 401 with a generic message for all failure cases (no enumeration leak), 503 on DB failure. Wired into `POST /v1/chat/completions` and `GET /v1/models`; `GET /health` stays public.
+- **Key management CLI (`app/cli.py`) — implemented (Wk 4):** `python -m app.cli create-key/list-keys/revoke-key`. Plaintext key printed once and never stored. Runs against `DATABASE_URL` from `.env`.
 - **Request logger (`request_logs`) — planned (Wk 4):** Records request metadata, latency, status, provider, model, and token usage in PostgreSQL.
 - **Rate limiter & quotas — planned (Wk 5):** Redis-backed per-key request/usage limits.
 - **Token & cost tracking — planned (Wk 5):** Configurable pricing file, per-key cost/usage reports, and monthly budget limits.
