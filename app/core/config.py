@@ -34,6 +34,11 @@ class Settings(BaseSettings):
 
     REQUEST_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0)
 
+    # Async SQLAlchemy connection URL.
+    # Set in .env for local dev; left None so tests run without a real database.
+    # Format: postgresql+asyncpg://user:password@host:port/dbname
+    DATABASE_URL: str | None = None
+
     @field_validator("LOG_LEVEL", mode="before")
     @classmethod
     def normalize_log_level(cls, value: object) -> object:
