@@ -11,10 +11,12 @@ services:
     ports:
       # Bind to 127.0.0.1 so the port is reachable from your laptop only,
       # not from the local network or internet.
-      - "127.0.0.1:5432:5432"
+      # Host port 5433 avoids collision with any locally-installed Postgres on 5432.
+      # Inside Docker's private network the gateway still reaches this on port 5432.
+      - "127.0.0.1:5433:5432"
     volumes:
-      # Named volume: data survives container restarts and 'docker compose down'
-      # (destroyed only by 'docker compose down -v').
+      # Named volume: data survives container restarts and 'docker compose down'.
+      # Destroyed only by 'docker compose down -v'.
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       # pg_isready exits 0 when Postgres is accepting connections.
@@ -22,32 +24,18 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-      start_period: 10s   # give Postgres time to initialise before first check
+      start_period: 10s   # give Postgres time to initialise before the first check
 
   # ── Redis ─────────────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine            # pinned minor-version stream
     restart: unless-stopped
-    environment:
-      # requirepass sets the AUTH password; empty string disables auth
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
-    command: >
-      sh -c "
-        if [ -n \"$$REDIS_PASSWORD\" ]; then
-          redis-server --requirepass \"$$REDIS_PASSWORD\"
-        else
-          redis-server
-        fi
-      "
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
+      # CMD (exec form, no shell) — avoids YAML scalar vs list ambiguity.
       # redis-cli ping returns PONG when Redis is ready.
-      # -a passes the password only when the variable is set.
-      test: >
-        CMD-SHELL redis-cli
-        ${REDIS_PASSWORD:+-a $REDIS_PASSWORD}
-        ping
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 10
