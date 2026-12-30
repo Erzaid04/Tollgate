@@ -27,7 +27,7 @@ This file is the **single source of truth** for milestones, dependencies, cut or
 - [x] `docker-compose.yml` (gateway, PostgreSQL, Redis with health checks)
 - [x] SQLAlchemy 2.x + Alembic migrations: `api_keys` (hashed) and `request_logs`
 - [x] Bearer API-key authentication dependency + CLI script to create keys
-- [ ] Persist request metadata (never raw API keys; prompts opt-in only) + tests
+- [x] Persist request metadata (never raw API keys; prompts opt-in only) + tests
 
 ### Week 5 — Redis Rate Limiting & Token/Cost Tracking (5–6h)
 *Depends on: Week 4*

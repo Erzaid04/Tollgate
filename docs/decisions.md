@@ -121,3 +121,23 @@ Short records capturing why key technical choices were made.
 - **Decision (Docker DATABASE_URL override):** `docker-compose.yml` sets `DATABASE_URL` and `REDIS_URL` in the gateway's `environment` block to use Docker service names (`postgres:5432`, `redis:6379`), overriding the `localhost:5433` values in `.env`.
 - **Why:** `localhost` inside a Docker container means the container itself, not the host machine. The gateway container must reach Postgres by its Docker service name. The `.env` values remain correct for the CLI running on the host (connecting via the mapped `5433` port).
 - **Trade-off:** Two URLs for the same logical DB — one for the container, one for the host. Documented clearly in `.env.example` and `docker-compose.yml` comments.
+
+## ADR-014: Request logging — what is logged, session independence, failure isolation, streaming
+
+- **Context:** Week 4 adds a `request_logs` row for every authenticated `POST /v1/chat/completions`. Several design questions arise: where to place the log write, what fields to record, how to ensure a log failure never breaks the response, and when to write the row for streaming responses.
+
+- **Decision (what is logged):** Each row records `request_id`, `api_key_id`, `provider`, `model`, `endpoint`, `status_code`, `latency_ms`, `stream`, `error_type`, token counts (`prompt_tokens`, `completion_tokens`, `total_tokens`), `cache_hit` (always false until Week 7), and `cost_usd` (always NULL until Week 5). Prompt text, response text, request headers, API keys, and key hashes are explicitly excluded.
+- **Why no prompt text:** (1) Prompts may contain PII or confidential data the gateway has no right to retain. (2) At high volume, storing every message would cause the table to grow extremely fast. (3) Logging can be added as an opt-in feature later with explicit consent controls. See ADR-012 for the original decision.
+
+- **Decision (session independence):** `_write_log` opens its own `AsyncSession` via `get_session_factory()` rather than using the request's auth session from `Depends(get_session)`.
+- **Why:** The auth session may be mid-transaction or could be rolled back after the route returns. Using the same session would mean the log row disappears if the session is rolled back for any reason. An independent session commits atomically and independently of request lifecycle.
+
+- **Decision (failure isolation):** `_write_log` wraps the entire write in `try/except Exception` and logs a `WARNING` on failure. It never re-raises.
+- **Why:** A monitoring write must not change the observable result of a business operation. If the database is temporarily unavailable, the user's LLM response must still be delivered. The tradeoff is that some rows may be missing during DB downtime — acceptable for observability data.
+
+- **Decision (error-path log timing):** For non-streaming ProviderErrors, the log is written synchronously (with `await`) before `raise HTTPException`. For streaming ProviderErrors (pre-flight failures), the same approach is used. For successful non-streaming responses, the log is written via `BackgroundTasks` after the response is returned (doesn't add to response latency).
+- **Why synchronous on error:** `BackgroundTasks` only runs after the response is sent. For error paths in tests (and in production), the background task would run after the test client has already returned, making the row invisible to assertions. Writing synchronously on the error path guarantees the row exists before the caller sees the error. The `_write_log` try/except ensures it cannot mask the original `ProviderError`.
+
+- **Decision (streaming log timing):** The log row is written inside a `finally` block at the end of the `_streaming_with_log` async generator — after the last byte is yielded or when the generator closes (including on client disconnect).
+- **Why at stream end:** The latency should represent the full stream duration, not just the first byte. Token counts are unavailable until the stream completes (providers do not send usage in mid-stream chunks). Writing at stream end gives the most complete and accurate row. The `finally` guarantees the write fires even if the client disconnects mid-stream.
+- **Trade-off:** If the server process crashes mid-stream, the row is lost. This is acceptable for observability data; billing-critical cost tracking (Week 5) will add more robust handling.
